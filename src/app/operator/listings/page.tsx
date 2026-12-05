@@ -3,7 +3,7 @@
 // Listing form: pick from a list first, type only if it's not there.
 // Safety fields are either a number or explicitly "Not decided" (→ the AI says it doesn't know).
 // Saving is BLOCKED while two fields contradict each other (conflict check, server side).
-import { useCallback, useEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { Activity, Offer, OperatorKB, Slot } from "../types";
 import { Btn, PageSkeleton, Pill, Rise, RiverLine, Section, TopBar, post, useOperator } from "../ui";
 
@@ -16,6 +16,25 @@ const STAY_OPTIONS = ["hotel", "camp", "homestay", "houseboat", "guest house"];
 const LANG_OPTIONS = ["Hindi", "English", "Hinglish", "Gujarati", "Marathi", "Punjabi"];
 
 type Conflict = { activity_id: string | null; field: string; message: string };
+type Save = (b: Record<string, unknown>) => Promise<{ ok?: boolean; createdId?: string } | null>;
+
+// Every form on this page reports its unsaved changes here, so one "Save all changes" bar at the
+// bottom can save them together, and leaving the page with unsaved work asks first.
+type Pending = { label: string; save: () => Promise<unknown> };
+const DirtyCtx = createContext<(key: string, p: Pending | null) => void>(() => {});
+function useDirty(key: string, label: string, dirty: boolean, save: () => Promise<unknown>) {
+  const report = useContext(DirtyCtx);
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  });
+  useEffect(() => {
+    report(key, dirty ? { label, save: () => saveRef.current() } : null);
+  }, [key, label, dirty, report]);
+  useEffect(() => () => report(key, null), [key, report]);
+}
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+type Toast = { tone: "ok" | "bad"; text: string; conflicts?: Conflict[] };
 
 export default function Listings() {
   const [op, ops, choose] = useOperator();
@@ -23,7 +42,32 @@ export default function Listings() {
   const [undecided, setUndecided] = useState<Record<string, string[]>>({});
   const [selected, setSelected] = useState<string | null>(null);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [pending, setPending] = useState<Record<string, Pending>>({});
+  const [savingAll, setSavingAll] = useState(false);
+  const report = useCallback((key: string, p: Pending | null) => {
+    setPending((prev) => {
+      if (!p && !(key in prev)) return prev;
+      const next = { ...prev };
+      if (p) next[key] = p;
+      else delete next[key];
+      return next;
+    });
+  }, []);
+  const dirtyCount = Object.keys(pending).length;
+
+  useEffect(() => {
+    if (!dirtyCount) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirtyCount]);
+
+  useEffect(() => {
+    if (toast?.tone !== "ok") return;
+    const t = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(t);
+  }, [toast]);
 
   const load = useCallback(() => {
     if (!op) return;
@@ -37,21 +81,48 @@ export default function Listings() {
   }, [op]);
   useEffect(load, [load]);
 
-  const save = async (body: Record<string, unknown>) => {
-    setMsg(null);
+  const save: Save = async (body) => {
     try {
       const r = await post("/api/listing", { operatorId: op, ...body }, "PUT");
       setConflicts([]);
-      setMsg("Saved. The AI uses this from the next message.");
+      setToast({ tone: "ok", text: "Saved. The AI uses this from the next message." });
       load();
       return r;
     } catch (e) {
       const data = (e as { data?: { conflicts?: Conflict[]; error?: unknown } }).data;
       if (data?.conflicts) {
         setConflicts(data.conflicts);
-        setMsg("Not saved: fix the conflicts below first.");
-      } else setMsg(`Not saved: ${JSON.stringify(data?.error ?? String(e))}`);
+        setToast({ tone: "bad", text: "Not saved. These answers contradict each other, pick one value for each:", conflicts: data.conflicts });
+      } else {
+        const issues = Array.isArray(data?.error) ? (data.error as { path?: unknown[]; message?: string }[]) : null;
+        setToast({
+          tone: "bad",
+          text: issues
+            ? `Not saved: ${issues.map((i) => `${(i.path ?? []).slice(-1).join("") || "field"}: ${i.message}`).join("; ")}`
+            : `Not saved: ${typeof data?.error === "string" ? data.error : e instanceof Error ? e.message : String(e)}`,
+        });
+      }
+      return null;
     }
+  };
+
+  const saveAll = async () => {
+    setSavingAll(true);
+    const parts = Object.values(pending);
+    let failed = false;
+    for (const p of parts) {
+      if (!(await p.save())) {
+        failed = true;
+        break;
+      }
+    }
+    setSavingAll(false);
+    if (!failed) setToast({ tone: "ok", text: `Saved ${parts.map((p) => p.label).join(", ")}. The AI uses this from the next message.` });
+  };
+
+  const pick = (id: string) => {
+    if (pending.activity && !confirm("You have unsaved changes to this listing. Switch anyway and lose them?")) return;
+    setSelected(id);
   };
 
   if (!kb || !op)
@@ -61,12 +132,13 @@ export default function Listings() {
         <PageSkeleton />
       </>
     );
-  const activity = kb.activities.find((a) => a.id === selected) ?? null;
+  // Show the first listing's form straight away, so it's obvious where trip details go.
+  const activity = kb.activities.find((a) => a.id === selected) ?? kb.activities[0] ?? null;
 
   return (
-    <>
+    <DirtyCtx.Provider value={report}>
     <TopBar op={op} ops={ops} choose={choose} here="listings" />
-    <main className="mx-auto w-full max-w-5xl space-y-6 px-4 py-8">
+    <main className={`mx-auto w-full max-w-5xl space-y-6 px-4 py-8 ${dirtyCount || toast ? "pb-40" : ""}`}>
       <header className="space-y-2">
         <Rise>
           <p className="text-sm text-silt">{kb.operator.name}</p>
@@ -78,7 +150,6 @@ export default function Listings() {
         <p className="text-xs text-silt">
           Everything here is a made-up CONCEPT operator. Leave a field “Not decided” if you don&apos;t know it: the AI will then say it doesn&apos;t know.
         </p>
-        {msg && <p className="rounded bg-mist p-2 text-sm">{msg}</p>}
         {conflicts.length > 0 && (
           <div className="rounded border border-danger/40 bg-danger/10 p-2 text-sm">
             <b>These fields contradict each other. Pick one value for each:</b>
@@ -99,8 +170,8 @@ export default function Listings() {
           {kb.activities.map((a) => (
             <button
               key={a.id}
-              onClick={() => setSelected(a.id)}
-              className={`rounded-lg border border-river/20 bg-white px-2 py-1 text-sm ${selected === a.id ? "border-river bg-river text-white" : "bg-white"}`}
+              onClick={() => pick(a.id)}
+              className={`press rounded-lg border px-3 py-1.5 text-sm ${activity?.id === a.id ? "border-river bg-river text-white" : "border-river/20 bg-white"}`}
             >
               {a.name} <span className="opacity-70">({a.type === "multi_day_trip" ? "trip" : "activity"})</span>
               {undecided[a.id]?.length ? <span className="ml-1 text-jacket">· {undecided[a.id].length} not decided</span> : null}
@@ -108,8 +179,12 @@ export default function Listings() {
           ))}
         </div>
         <NewListing onCreate={async (type, name) => {
+          if (pending.activity && !confirm("You have unsaved changes to the open listing. Create a new one and lose them?")) return;
           const r = await save({ kind: "new_activity", type, name });
-          if (r?.createdId) setSelected(r.createdId);
+          if (r?.createdId) {
+            setSelected(r.createdId);
+            setTimeout(() => document.getElementById("listing-form")?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+          }
         }} />
       </Section>
 
@@ -119,7 +194,9 @@ export default function Listings() {
           a={activity}
           undecided={undecided[activity.id] ?? []}
           onSave={(data) => save({ kind: "activity", data })}
-          onDelete={() => confirm(`Delete ${activity.name} and its slots?`) && save({ kind: "delete_activity", id: activity.id }).then(() => setSelected(null))}
+          onDelete={() => {
+            if (confirm(`Delete ${activity.name} and its slots?`)) save({ kind: "delete_activity", id: activity.id }).then(() => setSelected(null));
+          }}
         />
       )}
       {activity && <Slots a={activity} slots={kb.slots.filter((s) => s.activity_id === activity.id)} save={save} />}
@@ -128,7 +205,41 @@ export default function Listings() {
       <Offers kb={kb} save={save} />
       <OperatorSettings kb={kb} save={save} />
     </main>
-    </>
+
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 flex flex-col items-center gap-2 px-3 pb-3">
+      {toast && (
+        <div
+          role="status"
+          className={`enter pointer-events-auto w-full max-w-2xl rounded-xl px-4 py-3 text-sm shadow-xl ${toast.tone === "ok" ? "bg-rapid text-white" : "border border-danger/30 bg-white text-danger"}`}
+        >
+          <div className="flex items-start gap-3">
+            <p className="flex-1">{toast.text}</p>
+            <button className="text-xs underline opacity-80" onClick={() => setToast(null)}>
+              Close
+            </button>
+          </div>
+          {toast.conflicts && (
+            <ul className="ml-4 mt-1 list-disc text-river">
+              {toast.conflicts.map((c, i) => (
+                <li key={i}>{c.message}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {dirtyCount > 0 && (
+        <div className="enter pointer-events-auto flex w-full max-w-2xl flex-wrap items-center gap-3 rounded-xl bg-river px-4 py-3 text-white shadow-2xl">
+          <span className="h-2 w-2 rounded-full bg-jacket" aria-hidden />
+          <p className="flex-1 text-sm">
+            Unsaved changes: <b>{Object.values(pending).map((p) => p.label).join(", ")}</b>
+          </p>
+          <Btn kind="act" disabled={savingAll} onClick={saveAll}>
+            {savingAll ? "Saving…" : "Save all changes"}
+          </Btn>
+        </div>
+      )}
+    </div>
+    </DirtyCtx.Provider>
   );
 }
 
@@ -236,27 +347,47 @@ function NewListing({ onCreate }: { onCreate: (type: Activity["type"], name: str
   const [name, setName] = useState("");
   const [type, setType] = useState<Activity["type"]>("day_activity");
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+    <form
+      className="mt-3 flex flex-wrap items-center gap-2 text-sm"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (name.trim().length < 2) return;
+        onCreate(type, name.trim());
+        setName("");
+      }}
+    >
       <select className="rounded-lg border border-river/20 bg-white px-2 py-1" value={type} onChange={(e) => setType(e.target.value as Activity["type"])}>
         <option value="day_activity">Day activity (slots)</option>
         <option value="multi_day_trip">Multi-day trip (departures)</option>
       </select>
       <input className="rounded-lg border border-river/20 bg-white px-2 py-1" placeholder="Name, e.g. the trip title" value={name} onChange={(e) => setName(e.target.value)} />
-      <Btn kind="primary" disabled={name.trim().length < 2} onClick={() => { onCreate(type, name.trim()); setName(""); }}>
+      <Btn kind="primary" type="submit" disabled={name.trim().length < 2}>
         + New listing
       </Btn>
-    </div>
+    </form>
   );
 }
 
-function ActivityForm({ a, undecided, onSave, onDelete }: { a: Activity; undecided: string[]; onSave: (a: Activity) => void; onDelete: () => void }) {
+function ActivityForm({
+  a,
+  undecided,
+  onSave,
+  onDelete,
+}: {
+  a: Activity;
+  undecided: string[];
+  onSave: (a: Activity) => ReturnType<Save>;
+  onDelete: () => void;
+}) {
   const [f, setF] = useState<Activity>(a);
   const set = <K extends keyof Activity>(k: K, v: Activity[K]) => setF((x) => ({ ...x, [k]: v }));
   const rule = <K extends keyof Activity["rules"]>(k: K, v: Activity["rules"][K]) => setF((x) => ({ ...x, rules: { ...x.rules, [k]: v } }));
   const trip = f.type === "multi_day_trip";
+  const dirty = !same(f, a);
+  useDirty("activity", a.name, dirty, () => onSave(f));
 
   return (
-    <Section title={`Edit: ${a.name}`}>
+    <Section title={`Edit: ${a.name}`} className="scroll-mt-20" id="listing-form">
       {undecided.length > 0 && (
         <p className="mb-2 rounded bg-jacket-wash p-2 text-xs">
           The AI will say “I don&apos;t know” for: <b>{undecided.join(", ")}</b>
@@ -317,7 +448,7 @@ function ActivityForm({ a, undecided, onSave, onDelete }: { a: Activity; undecid
 
       <div className="mt-4 flex gap-2">
         <Btn kind="primary" onClick={() => onSave(f)}>
-          Save (marks “checked today”)
+          {dirty ? "Save this listing" : "Mark as checked today"}
         </Btn>
         <Btn kind="danger" onClick={onDelete}>
           Delete listing
@@ -405,10 +536,23 @@ function Media({ f, set }: { f: Activity; set: <K extends keyof Activity>(k: K, 
   );
 }
 
-function Slots({ a, slots, save }: { a: Activity; slots: Slot[]; save: (b: Record<string, unknown>) => Promise<unknown> }) {
+function Slots({ a, slots, save }: { a: Activity; slots: Slot[]; save: Save }) {
   const [start, setStart] = useState("");
   const [capacity, setCapacity] = useState("");
   const [booked, setBooked] = useState("0");
+  const add = () =>
+    save({
+      kind: "slot",
+      data: { id: `${a.id}-${start.replace(/[^0-9]/g, "")}`, activity_id: a.id, start, capacity: Number(capacity), booked: Number(booked || 0), status: "open" },
+    }).then((r) => {
+      if (r) {
+        setStart("");
+        setCapacity("");
+        setBooked("0");
+      }
+      return r;
+    });
+  useDirty("slot", a.type === "multi_day_trip" ? "new departure" : "new slot", !!(start && capacity), add);
   return (
     <Section title={a.type === "multi_day_trip" ? "Departures" : "Slots"}>
       {slots.length === 0 && <p className="text-sm text-silt">None yet: the AI won&apos;t offer any time.</p>}
@@ -435,12 +579,7 @@ function Slots({ a, slots, save }: { a: Activity; slots: Slot[]; save: (b: Recor
         </label>
         <Btn
           disabled={!start || !capacity}
-          onClick={() =>
-            save({
-              kind: "slot",
-              data: { id: `${a.id}-${start.replace(/[^0-9]/g, "")}`, activity_id: a.id, start, capacity: Number(capacity), booked: Number(booked || 0), status: "open" },
-            }).then(() => setStart(""))
-          }
+          onClick={add}
         >
           + Add
         </Btn>
@@ -449,9 +588,15 @@ function Slots({ a, slots, save }: { a: Activity; slots: Slot[]; save: (b: Recor
   );
 }
 
-function Offers({ kb, save }: { kb: OperatorKB; save: (b: Record<string, unknown>) => Promise<unknown> }) {
-  const blank: Offer = { id: "", text: "", activity_ids: null, min_group_size: null, valid_from: null, valid_to: null };
-  const [o, setO] = useState<Offer>(blank);
+const BLANK_OFFER: Offer = { id: "", text: "", activity_ids: null, min_group_size: null, valid_from: null, valid_to: null };
+function Offers({ kb, save }: { kb: OperatorKB; save: Save }) {
+  const [o, setO] = useState<Offer>(BLANK_OFFER);
+  const add = () =>
+    save({ kind: "offer", data: { ...o, text: o.text.trim(), id: `offer-${Date.now()}` } }).then((r) => {
+      if (r) setO(BLANK_OFFER);
+      return r;
+    });
+  useDirty("offer", "new offer", !!o.text.trim(), add);
   return (
     <Section title="Offers (the AI mentions one only when all its conditions are met)">
       {kb.offers.length === 0 && <p className="text-sm text-silt">No offers: the AI offers no discounts.</p>}
@@ -491,18 +636,21 @@ function Offers({ kb, save }: { kb: OperatorKB; save: (b: Record<string, unknown
           </label>
         </div>
       </div>
-      <Btn className="mt-2" disabled={!o.text.trim()} onClick={() => save({ kind: "offer", data: { ...o, id: `offer-${Date.now()}` } }).then(() => setO(blank))}>
+      <Btn className="mt-2" disabled={!o.text.trim()} onClick={add}>
         + Add offer
       </Btn>
     </Section>
   );
 }
 
-function OperatorSettings({ kb, save }: { kb: OperatorKB; save: (b: Record<string, unknown>) => Promise<unknown> }) {
+function OperatorSettings({ kb, save }: { kb: OperatorKB; save: Save }) {
   const [operator, setOperator] = useState(kb.operator);
   const [settings, setSettings] = useState(kb.settings);
   const [policies, setPolicies] = useState(kb.policies);
   const [staff, setStaff] = useState("");
+  useDirty("operator", "business details", !same(operator, kb.operator), () => save({ kind: "operator", data: operator }));
+  useDirty("settings", "AI desk settings", !same(settings, kb.settings), () => save({ kind: "settings", data: settings }));
+  useDirty("policies", "policies", !same(policies, kb.policies), () => save({ kind: "policies", data: policies }));
   return (
     <Section title="Business, AI desk settings & policies">
       <div className="grid gap-3 md:grid-cols-2">

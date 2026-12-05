@@ -8,14 +8,16 @@ export function Section({
   aside,
   children,
   className = "",
+  id,
 }: {
   title: string;
   aside?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
-    <section className={`surface p-4 md:p-5 ${className}`}>
+    <section id={id} className={`surface p-4 md:p-5 ${className}`}>
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="font-display text-xl font-semibold tracking-tight">{title}</h2>
         {aside && <div className="text-sm text-silt">{aside}</div>}
