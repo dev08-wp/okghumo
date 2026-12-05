@@ -12,6 +12,7 @@ One line per decision: date · decision · why · who.
 - 2026-12-05 · AI answers after N rings / off-hours; warm transfer; failed transfer → callback task + WhatsApp recap · owners want staff first; caller never left hanging · team
 - 2026-12-05 · Owner reply has two modes: this customer only / teach the AI (with optional expiry); AI never self-learns · stops one-off or temporary answers becoming permanent truth · team
 - 2026-12-05 · Conflict check at listing save · real Bucketlistt listing has age 12 vs 14 on the same page (RESEARCH.md) · team
+- 2026-12-05 · CONCEPT operator: first policies, 3 offers and callback promise entered via the listing form (`data/operators/concept-operator.json`) · team's made-up values for testing; name, business details and activities still TODO · Devraj
 - _TODO_ · CONCEPT operator name + activities · · Member 4
 - _TODO_ · Voice v1 provider · · Member 3
 - _TODO_ · Prod DB (Supabase?) · · Friend

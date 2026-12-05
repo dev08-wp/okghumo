@@ -12,20 +12,45 @@
     "answer_after_rings": null,
     "answer_outside_office_hours": true,
     "hold_expiry_min": null,
-    "callback_promise": null,
+    "callback_promise": "We will call you shortly ",
     "staff": []
   },
   "activities": [],
   "slots": [],
   "policies": {
-    "cancellation": null,
-    "weather": null,
-    "payment": null,
-    "refund": null,
-    "what_to_bring": null,
-    "meeting_point": null
+    "cancellation": "Cancellation allowed for 24 hourse before the trip ",
+    "weather": "Winter ",
+    "payment": "30% advance payment non refundable ",
+    "refund": "no refund ",
+    "what_to_bring": "detail will be shred on whatasapp group ",
+    "meeting_point": "at pune station "
   },
-  "offers": [],
+  "offers": [
+    {
+      "id": "offer-1796455108751",
+      "text": "100 off for couples, zero cost for childern under 5, ",
+      "activity_ids": null,
+      "min_group_size": null,
+      "valid_from": "2026-12-18",
+      "valid_to": "2026-12-25"
+    },
+    {
+      "id": "offer-1796455226567",
+      "text": "50% off for diable people ",
+      "activity_ids": null,
+      "min_group_size": null,
+      "valid_from": null,
+      "valid_to": null
+    },
+    {
+      "id": "offer-1796455303018",
+      "text": "buy 2 get 1 free",
+      "activity_ids": null,
+      "min_group_size": null,
+      "valid_from": null,
+      "valid_to": null
+    }
+  ],
   "faq": [],
   "sales_rules": {
     "qualify": []
