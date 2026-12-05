@@ -1,0 +1,26 @@
+{
+  "_concept": true,
+  "operator": {
+    "id": "concept-operator",
+    "name": "CONCEPT operator (name TBD by team)",
+    "location": null,
+    "languages": [],
+    "office_hours": null,
+    "owner_name": null
+  },
+  "activities": [],
+  "slots": [],
+  "policies": {
+    "cancellation": null,
+    "weather": null,
+    "payment": null,
+    "refund": null,
+    "what_to_bring": null,
+    "meeting_point": null
+  },
+  "faq": [],
+  "sales_rules": {
+    "qualify": [],
+    "allowed_offers": []
+  }
+}
