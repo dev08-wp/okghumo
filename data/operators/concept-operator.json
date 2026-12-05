@@ -3,10 +3,14 @@
   "operator": {
     "id": "concept-operator",
     "name": "CONCEPT activity operator (name TBD by team)",
-    "location": null,
-    "languages": [],
-    "office_hours": null,
-    "owner_name": null
+    "location": "pune",
+    "languages": [
+      "Hindi",
+      "English",
+      "Hinglish"
+    ],
+    "office_hours": "8am - 11pm",
+    "owner_name": "Devarj"
   },
   "settings": {
     "answer_after_rings": null,
@@ -15,7 +19,60 @@
     "callback_promise": "We will call you shortly ",
     "staff": []
   },
-  "activities": [],
+  "activities": [
+    {
+      "id": "punetokashmir",
+      "type": "multi_day_trip",
+      "name": "punetokashmir",
+      "description": "WE will enjoy this full tour , go from pune to kashmir, rout is like maharashtra to gujrat, then rajasthan and then uppto kashmir ",
+      "location": "pune",
+      "route": {
+        "from": "pune",
+        "to": "kashmir"
+      },
+      "price_inr": 7999,
+      "price_note": "per person",
+      "duration_min": null,
+      "duration_days": 15,
+      "includes": [
+        "Transport",
+        "Safety gear",
+        "Certified guide",
+        "Meals",
+        "Stay"
+      ],
+      "excludes": [
+        "Photos",
+        "Videos",
+        "Wetsuit",
+        "Entry tickets",
+        "Permits",
+        "Insurance"
+      ],
+      "documents_needed": [
+        "Government ID",
+        "Medical certificate"
+      ],
+      "itinerary": [],
+      "media": [],
+      "rules": {
+        "min_age": 10,
+        "max_age": 59,
+        "guardian_required_under": 18,
+        "min_weight_kg": 35,
+        "max_weight_kg": 100,
+        "blocked_conditions": [
+          "pregnancy",
+          "heart condition",
+          "epilepsy",
+          "recent surgery",
+          "high blood pressure"
+        ],
+        "escalate_any_health_condition": true
+      },
+      "last_checked": "2026-12-05"
+    }
+  ],
   "slots": [],
   "policies": {
     "cancellation": "Cancellation allowed for 24 hourse before the trip ",
