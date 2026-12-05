@@ -6,7 +6,6 @@
  * TODO(friend): swap the internals for Supabase Postgres before deploying to Vercel.
  * Keep exported signatures the same so the AI code doesn't change.
  */
-import { randomUUID } from "node:crypto";
 import type { OperatorKB, Slot } from "../kb/types";
 import { getJSON, setJSON } from "../storage.ts";
 
@@ -174,6 +173,8 @@ async function write(db: DB) {
   await setJSON("store", db);
 }
 const iso = (d = new Date()) => d.toISOString();
+// Web Crypto: works in Node and in the browser (static demo).
+const randomUUID = () => globalThis.crypto.randomUUID();
 const mine = <T extends { operatorId: string }>(xs: T[], operatorId: string) =>
   xs.filter((x) => x.operatorId === operatorId);
 

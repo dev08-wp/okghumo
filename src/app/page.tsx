@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CallPanel, type CallMsg } from "@/components/CallPanel";
 import { WhatsAppPhone } from "@/components/WhatsAppPhone";
 import { Btn, Rise, RiverLine, Sim, TopBar, post, useOperator } from "./operator/ui";
+import { STATIC_DEMO, withBase } from "@/lib/static/demo";
 
 type Missed = { id: string; phone: string; at: string };
 const FIRST_NUMBER = "0000000001"; // obviously made-up demo number
@@ -114,7 +115,7 @@ export default function Home() {
               {(
                 [
                   ["whatsapp", "WhatsApp chat"],
-                  ["call", "Voice call (AI answers)"],
+                  ["call", STATIC_DEMO ? "Voice call (no AI in the demo)" : "Voice call (AI answers)"],
                 ] as const
               ).map(([m, label]) => (
                 <button
@@ -147,7 +148,9 @@ export default function Home() {
               ["Missed call", "Nobody at the business picks up."],
               ["Instant WhatsApp", "The business messages you straight away, so you don't call a competitor."],
               ["FAQ first", "Common questions get the owner's approved answer, word for word."],
-              ["AI for the rest", "Other questions are answered only from the listing. It says no when the rules say no."],
+              STATIC_DEMO
+                ? ["The owner for the rest", "This demo website has no AI: other questions go to the owner's Needs you list."]
+                : ["AI for the rest", "Other questions are answered only from the listing. It says no when the rules say no."],
               ["Owner steps in", "Anything the desk doesn't know goes to the owner, whose reply lands in this chat."],
             ].map(([t, d], i) => (
               <li key={t} className="flex gap-3">
@@ -158,7 +161,7 @@ export default function Home() {
               </li>
             ))}
           </ol>
-          <a href={`/operator?op=${op ?? ""}`} className="inline-block text-rapid underline">
+          <a href={withBase(`/operator?op=${op ?? ""}`)} className="inline-block text-rapid underline">
             Watch it on the owner&apos;s Today screen
           </a>
         </aside>

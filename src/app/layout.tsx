@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo_Narrow, Hind } from "next/font/google";
 import "./globals.css";
+import { StaticDemoBar } from "@/components/StaticDemo";
+import { STATIC_DEMO } from "@/lib/static/demo";
 
 // Hind covers Latin + Devanagari, so Hindi/Hinglish replies render properly.
 const hind = Hind({ variable: "--font-hind", subsets: ["latin", "devanagari"], weight: ["400", "500", "600"] });
@@ -17,7 +19,10 @@ export const viewport: Viewport = { themeColor: "#0E3B43" };
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${hind.variable} ${archivo.variable} h-full antialiased`}>
-      <body className="flex min-h-full flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        {STATIC_DEMO && <StaticDemoBar />}
+        {children}
+      </body>
     </html>
   );
 }

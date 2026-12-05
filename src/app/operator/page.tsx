@@ -7,6 +7,7 @@ import type { dashboard, Stage } from "@/lib/store";
 import type { Settings } from "./types";
 import { waLink } from "@/lib/phone";
 import { Btn, CountUp, LiveDot, PageSkeleton, Pill, Rise, RiverLine, SeatDots, Section, Sim, TopBar, post, slotTime, time, useOperator } from "./ui";
+import { withBase } from "@/lib/static/demo";
 
 type Data = Awaited<ReturnType<typeof dashboard>> & {
   storage: "redis" | "file" | "tmp";
@@ -127,7 +128,7 @@ export default function Operator() {
           {data.activities.length === 0 && (
             <Rise i={3}>
               <a
-                href={`/operator/listings?op=${op}`}
+                href={withBase(`/operator/listings?op=${op}`)}
                 className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-jacket/30 border-l-4 border-l-jacket bg-jacket-wash/70 px-4 py-3 hover:bg-jacket-wash"
               >
                 <span>
@@ -209,7 +210,7 @@ export default function Operator() {
             <Section title="Slots and seats">
               {data.slots.length === 0 ? (
                 <p className="text-silt">
-                  No slots yet. <a className="underline" href={`/operator/listings?op=${op}`}>Add them in Listings</a>.
+                  No slots yet. <a className="underline" href={withBase(`/operator/listings?op=${op}`)}>Add them in Listings</a>.
                 </p>
               ) : (
                 <ul className="divide-y divide-mist">
@@ -323,7 +324,7 @@ export default function Operator() {
         <Section
           title="What the desk knows"
           aside={
-            <a className="underline" href={`/operator/listings?op=${op}`}>
+            <a className="underline" href={withBase(`/operator/listings?op=${op}`)}>
               Edit in Listings
             </a>
           }
@@ -355,7 +356,7 @@ function Known({ data, op }: { data: Data; op: string }) {
   const o = data.operator as Data["operator"] & { location?: string | null; office_hours?: string | null; owner_name?: string | null; languages?: string[] };
   const st = data.settings;
   const s = data.setup;
-  const listings = `/operator/listings?op=${op}`;
+  const listings = withBase(`/operator/listings?op=${op}`);
   return (
     <>
       {data.activities.length === 0 && (
@@ -581,7 +582,7 @@ function MissedRow({
             {real ? "Send from your WhatsApp" : "Send"}
           </Btn>
           {!real && (
-            <a className="self-center text-sm text-rapid underline" href={`/?op=${op}&phone=${encodeURIComponent(m.phone)}`}>
+            <a className="self-center text-sm text-rapid underline" href={withBase(`/?op=${op}&phone=${encodeURIComponent(m.phone)}`)}>
               See their chat
             </a>
           )}
@@ -849,7 +850,7 @@ function FaqDocument({ data, op }: { data: Data; op: string }) {
     <Section
       title="FAQ document"
       aside={
-        <a className="underline" href={`/operator/listings?op=${op}`}>
+        <a className="underline" href={withBase(`/operator/listings?op=${op}`)}>
           Edit in Listings
         </a>
       }

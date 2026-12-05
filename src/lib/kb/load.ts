@@ -3,6 +3,7 @@ import path from "node:path";
 import { OperatorKBSchema, type OperatorKB } from "./types";
 import { findConflicts, type Conflict } from "./conflicts";
 import { getJSON, setJSON, storageKind } from "../storage";
+import { SEEDS } from "./seeds";
 
 /**
  * Operator knowledge base.
@@ -19,6 +20,11 @@ const repoFile = (id: string) => path.join(DIR(), `${checkId(id)}.json`);
 const editsKey = (id: string) => `kb-${checkId(id)}`;
 
 function readRepo(id: string): unknown {
+  // Static demo: the listings are bundled into the page.
+  if (storageKind() === "browser") {
+    if (!SEEDS[checkId(id)]) throw new Error(`unknown operator ${id}`);
+    return structuredClone(SEEDS[id]);
+  }
   return JSON.parse(fs.readFileSync(repoFile(id), "utf8"));
 }
 
@@ -32,7 +38,7 @@ export async function loadOperator(operatorId: string): Promise<OperatorKB> {
 }
 
 export async function listOperators(): Promise<{ id: string; name: string }[]> {
-  const ids = fs
+  const ids = storageKind() === "browser" ? Object.keys(SEEDS) : fs
     .readdirSync(DIR())
     .filter((f) => f.endsWith(".json"))
     .map((f) => f.replace(/\.json$/, ""));

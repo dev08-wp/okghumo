@@ -1,6 +1,7 @@
 import { claudeLLM } from "./claude";
 import { openAICompatLLM } from "./openai-compat";
 import { scriptedLLM } from "./scripted";
+import { offlineLLM } from "./offline";
 import type { LLM } from "./types";
 
 /**
@@ -8,6 +9,8 @@ import type { LLM } from "./types";
  * The guardrails (rules engine, grounding check, holds) are code, so they work the same on every model.
  */
 export function getLLM(): LLM {
+  // Static demo (GitHub Pages): no AI key can be in a public page, so there is no AI.
+  if (process.env.NEXT_PUBLIC_STATIC_DEMO === "1") return offlineLLM();
   const provider = (process.env.LLM_PROVIDER ?? "gemini").toLowerCase();
   if (provider === "claude") return claudeLLM();
   if (provider === "groq") return openAICompatLLM("groq");
