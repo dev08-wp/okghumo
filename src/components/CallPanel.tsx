@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from "react";
 
 export type CallMsg = { role: "user" | "assistant"; content: string; sources?: string[] };
 type Engine = "elevenlabs" | "browser";
-type Phase = "idle" | "consent" | "ready" | "listening" | "thinking" | "speaking";
+type Phase = "idle" | "consent" | "ringing" | "ready" | "listening" | "thinking" | "speaking";
 
 type SR = {
   lang: string;
@@ -27,6 +27,30 @@ const speechRecognition = (): (new () => SR) | null => {
 };
 
 const FILLER = "Ek second, check karta hoon.";
+
+/** Indian-style "trin-trin" ring (400 + 450 Hz, two short bursts), made in the browser: no audio file. */
+function ringTone(seconds: number): () => void {
+  const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctx) return () => {};
+  const ctx = new Ctx();
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  gain.connect(ctx.destination);
+  for (const f of [400, 450]) {
+    const o = ctx.createOscillator();
+    o.frequency.value = f;
+    o.connect(gain);
+    o.start();
+  }
+  const t = ctx.currentTime;
+  for (let c = 0; c * 3 < seconds; c++) {
+    for (const [on, off] of [[0, 0.4], [0.6, 1.0]]) {
+      gain.gain.setValueAtTime(0.08, t + c * 3 + on);
+      gain.gain.setValueAtTime(0, t + c * 3 + off);
+    }
+  }
+  return () => ctx.close();
+}
 
 export function CallPanel({
   operatorName,
@@ -47,6 +71,14 @@ export function CallPanel({
   const srRef = useRef<SR | null>(null);
   const fillerUrl = useRef<string | null>(null);
   const callId = useRef(0);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
+
+  useEffect(() => {
+    if (!startedAt) return;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [startedAt]);
 
   useEffect(() => {
     fetch("/api/voice")
@@ -127,6 +159,13 @@ export function CallPanel({
 
   async function startCall() {
     const id = ++callId.current;
+    setPhase("ringing");
+    const stopRing = ringTone(3);
+    await new Promise((r) => setTimeout(r, 2800));
+    stopRing();
+    if (id !== callId.current) return;
+    setStartedAt(Date.now());
+    setNow(Date.now());
     const greeting = `Namaste! ${operatorName} se AI assistant bol raha hoon. Bataiye, main aapki kya madad karun?`;
     setNote(null);
     setAll([{ role: "assistant", content: greeting }]);
@@ -140,6 +179,7 @@ export function CallPanel({
     recRef.current = null;
     srRef.current?.stop();
     srRef.current = null;
+    setStartedAt(null);
     setPhase("idle");
   }
 
@@ -238,106 +278,172 @@ export function CallPanel({
     setPhase("listening");
   }
 
-  const inCall = phase !== "idle" && phase !== "consent";
+  const inCall = phase !== "idle" && phase !== "consent" && phase !== "ringing";
   const status = {
     idle: "",
     consent: "",
+    ringing: "",
     ready: "Tap and speak",
     listening: engine === "elevenlabs" ? "Listening. Tap again when you're done." : "Listening…",
     thinking: "Checking…",
     speaking: "Desk is speaking. Tap to interrupt.",
   }[phase];
+  const secs = startedAt ? Math.max(0, Math.floor((now - startedAt) / 1000)) : 0;
+  const clock = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+  const initials = operatorName
+    .split(/\s+/)
+    .filter((w) => /^[A-Za-z]/.test(w))
+    .slice(0, 2)
+    .map((w) => w[0].toUpperCase())
+    .join("");
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {phase === "idle" && (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 py-10 text-center">
-          <p className="max-w-sm text-silt">Call {operatorName} the way a customer would. Speak Hindi, English or Hinglish.</p>
-          <button
-            onClick={() => setPhase("consent")}
-            className="h-20 w-20 rounded-full bg-rapid text-white shadow-lg hover:brightness-95"
-            aria-label={`Call ${operatorName}`}
-          >
-            <PhoneIcon />
-          </button>
-          <p className="text-xs text-silt">
-            Voice: {engine === "elevenlabs" ? "ElevenLabs" : "this browser's built-in voice"}. This is a browser call, not a real phone line.
-          </p>
-        </div>
-      )}
+    <div className="mx-auto w-full max-w-[380px] rounded-[44px] bg-[#0b2a30] p-2.5 shadow-[0_40px_80px_-30px_rgb(14_59_67/0.7)]">
+      <div className="relative flex h-[min(720px,78vh)] flex-col overflow-hidden rounded-[36px] bg-gradient-to-b from-river via-[#123f47] to-[#0b2a30] text-white">
+        <div className="mx-auto mt-2 h-6 w-28 rounded-full bg-black/60" aria-hidden />
 
-      {phase === "consent" && (
-        <div className="m-auto max-w-sm space-y-3 rounded-lg border border-river/20 bg-white p-4">
-          <h3 className="font-display text-lg font-semibold">Before the microphone opens</h3>
-          <p className="text-sm">
-            You&apos;ll talk to an AI assistant. Your voice is turned into text
-            {engine === "elevenlabs" ? " by ElevenLabs" : " by your browser"} and the text is saved so the owner can follow up. The audio
-            itself is not kept.
-          </p>
-          <div className="flex gap-2">
-            <button onClick={startCall} className="rounded-md bg-river px-3 py-1.5 text-sm font-medium text-white">
-              I agree, start the call
-            </button>
-            <button onClick={() => setPhase("idle")} className="rounded-md border border-river/25 px-3 py-1.5 text-sm">
-              Not now
-            </button>
+        {/* Caller card: who you're calling and what's happening */}
+        <div className="flex flex-col items-center px-6 pt-6 text-center">
+          <div className="relative grid h-24 w-24 place-items-center">
+            {phase === "ringing" && (
+              <>
+                <span className="ring absolute inset-0 rounded-full bg-rapid/50" />
+                <span className="ring ring-2 absolute inset-0 rounded-full bg-rapid/50" />
+              </>
+            )}
+            <span className="relative grid h-24 w-24 place-items-center rounded-full bg-gradient-to-br from-rapid to-river font-display text-3xl font-bold ring-4 ring-white/10">
+              {initials || "AI"}
+            </span>
           </div>
+          <p className="mt-3 font-display text-xl font-semibold leading-tight">{operatorName}</p>
+          <p className="h-5 text-sm text-white/70">
+            {phase === "idle" && "Tap the green button to call"}
+            {phase === "consent" && "Before we connect"}
+            {phase === "ringing" && "Ringing…"}
+            {inCall && <span className="num">AI desk · {clock}</span>}
+          </p>
+          {inCall && <Wave active={phase === "listening" || phase === "speaking"} tone={phase === "listening" ? "jacket" : "rapid"} />}
         </div>
-      )}
 
-      {inCall && (
-        <>
-          <ol className="flex-1 space-y-3 overflow-y-auto py-3" aria-live="polite">
+        {phase === "consent" && (
+          <div className="enter mx-4 mt-6 space-y-3 rounded-2xl bg-white p-4 text-river">
+            <h3 className="font-display text-lg font-semibold">Before the microphone opens</h3>
+            <p className="text-sm">
+              You&apos;ll talk to an AI assistant. Your voice is turned into text
+              {engine === "elevenlabs" ? " by ElevenLabs" : " by your browser"} and the text is saved so the owner can follow up. The audio itself is
+              not kept.
+            </p>
+            <div className="flex gap-2">
+              <button onClick={startCall} className="press rounded-lg bg-river px-3 py-1.5 text-sm font-medium text-white">
+                I agree, call now
+              </button>
+              <button onClick={() => setPhase("idle")} className="press rounded-lg border border-river/25 px-3 py-1.5 text-sm">
+                Not now
+              </button>
+            </div>
+          </div>
+        )}
+
+        {inCall ? (
+          <ol className="mt-4 flex-1 space-y-2.5 overflow-y-auto px-4 pb-2" aria-live="polite">
             {msgs.map((m, i) => (
-              <li key={i} className={m.role === "user" ? "text-right" : ""}>
-                <span className="block text-xs text-silt">{m.role === "user" ? "You said" : "Desk"}</span>
-                <span className={m.role === "user" ? "text-river" : "font-medium"}>{m.content}</span>
-                {m.sources?.length ? <span className="block text-xs text-silt">Answered from {m.sources.join(", ")}</span> : null}
+              <li key={i} className={`enter flex flex-col ${m.role === "user" ? "items-end" : "items-start"}`}>
+                <span
+                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.role === "user" ? "rounded-br-sm bg-white text-river" : "rounded-bl-sm bg-white/12 backdrop-blur"}`}
+                >
+                  {m.content}
+                </span>
+                {m.sources?.length ? <span className="mt-0.5 text-[11px] text-white/55">from {m.sources.join(", ")}</span> : null}
               </li>
             ))}
+            {phase === "thinking" && <li className="text-sm text-white/60">Checking…</li>}
           </ol>
-          {note && <p className="mb-2 rounded-md bg-jacket-wash px-3 py-1.5 text-sm">{note}</p>}
-          <div className="flex flex-col items-center gap-2 border-t border-mist pt-4">
-            <button
-              onClick={talk}
-              disabled={phase === "thinking"}
-              aria-pressed={phase === "listening"}
-              className={`h-20 w-20 rounded-full text-white disabled:opacity-50 ${phase === "listening" ? "listening bg-jacket" : "bg-river"}`}
-              aria-label={phase === "listening" ? "Stop and send" : "Talk"}
-            >
-              <MicIcon />
-            </button>
-            <p className="h-5 text-sm text-silt">{status}</p>
-            <form
-              className="flex w-full gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!typed.trim() || phase === "thinking") return;
-                stopSpeaking();
-                heard(typed);
-                setTyped("");
-              }}
-            >
-              <input
-                className="min-w-0 flex-1 rounded-md border border-river/25 bg-white px-3 py-1.5 text-sm"
-                placeholder="Or type what you'd say"
-                value={typed}
-                onChange={(e) => setTyped(e.target.value)}
-              />
-              <button className="rounded-md border border-river/25 bg-white px-3 py-1.5 text-sm">Say it</button>
-              <button type="button" onClick={endCall} className="rounded-md bg-danger px-3 py-1.5 text-sm font-medium text-white">
-                End call
+        ) : (
+          <div className="flex-1" />
+        )}
+
+        {note && <p className="mx-4 mb-2 rounded-xl bg-jacket/90 px-3 py-1.5 text-sm">{note}</p>}
+
+        <div className="flex flex-col items-center gap-2 px-4 pb-6 pt-3">
+          {phase === "idle" && (
+            <>
+              <button
+                onClick={() => setPhase("consent")}
+                className="press grid h-16 w-16 place-items-center rounded-full bg-[#22c55e] shadow-lg shadow-black/30 hover:brightness-110"
+                aria-label={`Call ${operatorName}`}
+              >
+                <PhoneIcon />
               </button>
-            </form>
-          </div>
-        </>
-      )}
+              <p className="text-xs text-white/60">
+                Browser call, not a real phone line · voice: {engine === "elevenlabs" ? "ElevenLabs" : "browser"}
+              </p>
+            </>
+          )}
+          {phase === "ringing" && (
+            <button onClick={endCall} className="press grid h-16 w-16 place-items-center rounded-full bg-danger" aria-label="Cancel call">
+              <PhoneIcon down />
+            </button>
+          )}
+          {inCall && (
+            <>
+              <p className="h-5 text-sm text-white/70">{status}</p>
+              <div className="flex items-center gap-8">
+                <span className="w-14" />
+                <button
+                  onClick={talk}
+                  disabled={phase === "thinking"}
+                  aria-pressed={phase === "listening"}
+                  className={`press grid h-20 w-20 place-items-center rounded-full disabled:opacity-50 ${phase === "listening" ? "listening bg-jacket" : "bg-white text-river"}`}
+                  aria-label={phase === "listening" ? "Stop and send" : "Talk"}
+                >
+                  <MicIcon />
+                </button>
+                <button onClick={endCall} className="press grid h-14 w-14 place-items-center rounded-full bg-danger" aria-label="End call">
+                  <PhoneIcon down />
+                </button>
+              </div>
+              <form
+                className="mt-2 flex w-full gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!typed.trim() || phase === "thinking") return;
+                  stopSpeaking();
+                  heard(typed);
+                  setTyped("");
+                }}
+              >
+                <input
+                  className="min-w-0 flex-1 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm placeholder:text-white/50"
+                  placeholder="Or type what you'd say"
+                  value={typed}
+                  onChange={(e) => setTyped(e.target.value)}
+                />
+                <button className="press rounded-full bg-white/15 px-4 text-sm">Say</button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-const PhoneIcon = () => (
-  <svg viewBox="0 0 24 24" className="mx-auto h-8 w-8" fill="currentColor" aria-hidden>
+function Wave({ active, tone }: { active: boolean; tone: "jacket" | "rapid" }) {
+  return (
+    <div className={`mt-3 flex h-8 items-center gap-1 ${active ? "wave" : ""}`} aria-hidden>
+      {[0.5, 0.9, 0.6, 1, 0.7, 0.95, 0.55].map((h, i) => (
+        <span
+          key={i}
+          className={`w-1.5 rounded-full transition-all ${tone === "jacket" ? "bg-jacket" : "bg-rapid"} ${active ? "" : "opacity-30"}`}
+          style={{ height: `${active ? h * 32 : 4}px`, animationDelay: `${i * 110}ms` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+const PhoneIcon = ({ down = false }: { down?: boolean }) => (
+  <svg viewBox="0 0 24 24" className={`mx-auto h-7 w-7 ${down ? "rotate-[135deg]" : ""}`} fill="currentColor" aria-hidden>
     <path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z" />
   </svg>
 );

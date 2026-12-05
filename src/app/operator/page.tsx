@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { dashboard, Stage } from "@/lib/store";
 import type { Settings } from "./types";
-import { Btn, Pill, SeatDots, Section, Sim, TopBar, Unknown, post, slotTime, time, useOperator } from "./ui";
+import { Btn, CountUp, LiveDot, PageSkeleton, Pill, Rise, RiverLine, SeatDots, Section, Sim, TopBar, Unknown, post, slotTime, time, useOperator } from "./ui";
 
 type Data = Awaited<ReturnType<typeof dashboard>> & {
   storage: "redis" | "file" | "tmp";
@@ -69,7 +69,7 @@ export default function Operator() {
     return (
       <>
         <TopBar op={op} ops={ops} choose={choose} here="today" />
-        <p className="p-6 text-silt">Loading today…</p>
+        <PageSkeleton />
       </>
     );
 
@@ -87,16 +87,26 @@ export default function Operator() {
   return (
     <>
       <TopBar op={op} ops={ops} choose={choose} here="today" />
-      <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-6">
+      <main className="mx-auto w-full max-w-6xl space-y-6 px-4 py-8">
         <header>
-          <p className="text-sm text-silt">{data.operator.name}</p>
-          <h1 className="font-display text-4xl font-bold leading-tight md:text-5xl">{today()}</h1>
-          <p className="mt-1 max-w-prose text-silt">
-            {plural(c.calls, "call")}, {plural(c.chats, "chat")} and {plural(c.ai_replies, "AI reply", "AI replies")} so far.
-            {c.blocked_replies > 0 && (
-              <span className="text-jacket"> {plural(c.blocked_replies, "reply was", "replies were")} stopped by the safety check.</span>
-            )}
-          </p>
+          <Rise className="flex items-center gap-3">
+            <p className="text-sm text-silt">{data.operator.name}</p>
+            <LiveDot />
+          </Rise>
+          <Rise i={1}>
+            <h1 className="font-display text-4xl font-bold leading-tight tracking-tight md:text-6xl">{today()}</h1>
+            <RiverLine className="mt-1" />
+          </Rise>
+          <Rise i={2}>
+            <p className="mt-2 max-w-prose text-silt">
+              <b className="num text-river"><CountUp value={c.calls} /></b> {c.calls === 1 ? "call" : "calls"},{" "}
+              <b className="num text-river"><CountUp value={c.chats} /></b> {c.chats === 1 ? "chat" : "chats"} and{" "}
+              <b className="num text-river"><CountUp value={c.ai_replies} /></b> {c.ai_replies === 1 ? "AI reply" : "AI replies"} so far.
+              {c.blocked_replies > 0 && (
+                <span className="text-jacket"> {plural(c.blocked_replies, "reply was", "replies were")} stopped by the safety check.</span>
+              )}
+            </p>
+          </Rise>
           {data.storage === "tmp" && (
             <p className="mt-3 rounded-md border border-dashed border-jacket bg-jacket-wash px-3 py-2 text-sm">
               This deployment isn&apos;t saving data between visits. Connect Upstash Redis in Vercel (see docs/DEPLOY.md).
@@ -105,10 +115,15 @@ export default function Operator() {
           {err && <p className="mt-3 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{err}</p>}
         </header>
 
-        <div className="grid gap-8 lg:grid-cols-[3fr_2fr]">
+        <div className="rise grid gap-6 lg:grid-cols-[3fr_2fr]" style={{ "--d": "300ms" } as React.CSSProperties}>
           <Section title="Needs you" aside={nynCount ? plural(nynCount, "item") : undefined}>
             {nynCount === 0 ? (
-              <p className="text-silt">Nothing needs you right now. The desk is handling it.</p>
+              <div className="flex items-center gap-3 rounded-xl bg-rapid/10 px-4 py-4">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-rapid text-white" aria-hidden>
+                  ✓
+                </span>
+                <p>Nothing needs you right now. The desk is handling it.</p>
+              </div>
             ) : (
               <ul className="space-y-3">
                 {nyn.followUps.map((f) => (
@@ -163,14 +178,18 @@ export default function Operator() {
             )}
           </Section>
 
-          <div className="space-y-8">
+          <div className="space-y-6">
             <Section title="How today went">
               <ol className="relative flex justify-between" aria-label="Customers by stage">
                 <span className="absolute left-3 right-3 top-3 h-0.5 bg-river/20" aria-hidden />
                 {ON_RIVER.map((s) => (
                   <li key={s} className="relative flex w-16 flex-col items-center text-center">
-                    <span className={`z-10 h-6 w-6 rounded-full border-2 ${data.funnel[s] ? "border-river bg-river" : "border-river/30 bg-glacier"}`} />
-                    <span className="num mt-1 text-2xl font-bold">{data.funnel[s]}</span>
+                    <span
+                      className={`z-10 h-6 w-6 rounded-full border-2 transition-colors duration-500 ${data.funnel[s] ? "border-river bg-river shadow-[0_0_0_4px_rgb(14_59_67/0.12)]" : "border-river/30 bg-white"}`}
+                    />
+                    <span className="num mt-1 text-3xl font-bold">
+                      <CountUp value={data.funnel[s]} />
+                    </span>
                     <span className="text-xs leading-tight text-silt">{STAGE_LABEL[s]}</span>
                   </li>
                 ))}
@@ -310,7 +329,7 @@ export default function Operator() {
 }
 
 function NeedRow({ children }: { children: React.ReactNode }) {
-  return <li className="rounded-r-md border-l-4 border-jacket bg-white px-3 py-2.5">{children}</li>;
+  return <li className="enter rounded-xl border border-jacket/20 border-l-4 border-l-jacket bg-jacket-wash/60 px-3.5 py-3">{children}</li>;
 }
 
 type Customer = Data["customers"][number];

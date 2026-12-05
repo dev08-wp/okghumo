@@ -4,7 +4,7 @@
 // Right side is the customer's WhatsApp (simulated): owner replies, recaps and reschedules land there.
 import { useCallback, useEffect, useState } from "react";
 import { CallPanel, type CallMsg } from "@/components/CallPanel";
-import { Sim, TopBar, useOperator } from "./operator/ui";
+import { Rise, RiverLine, Sim, TopBar, useOperator } from "./operator/ui";
 
 type Wa = { id: string; text: string; status: string; customerId: string; createdAt?: string };
 
@@ -83,21 +83,26 @@ export default function Home() {
         }}
         here="customer"
       />
-      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-6 px-4 py-6 md:grid-cols-[3fr_2fr]">
+      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-8 px-4 py-8 md:grid-cols-[3fr_2fr]">
         <section className="flex min-h-[70vh] flex-col">
-          <h1 className="font-display text-3xl font-bold">Be the customer</h1>
-          <p className="mb-3 text-silt">
-            Everything you say here shows up on the owner&apos;s Today screen, just like a real enquiry would.
-          </p>
+          <Rise>
+            <h1 className="font-display text-4xl font-bold tracking-tight md:text-5xl">Be the customer</h1>
+            <RiverLine className="mt-1" />
+          </Rise>
+          <Rise i={1}>
+            <p className="mb-4 mt-2 text-silt">
+              Call or message the desk. Everything you say shows up on the owner&apos;s Today screen, like a real enquiry.
+            </p>
+          </Rise>
           <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-            <div role="tablist" aria-label="How to reach the desk" className="inline-flex rounded-md border border-river/25 bg-white p-0.5">
+            <div role="tablist" aria-label="How to reach the desk" className="inline-flex rounded-full border border-river/15 bg-white p-1 shadow-sm">
               {(["call", "chat"] as const).map((m) => (
                 <button
                   key={m}
                   role="tab"
                   aria-selected={mode === m}
                   onClick={() => setMode(m)}
-                  className={`rounded px-3 py-1 ${mode === m ? "bg-river text-white" : ""}`}
+                  className={`press rounded-full px-4 py-1 ${mode === m ? "bg-river text-white shadow" : "text-silt hover:text-river"}`}
                 >
                   {m === "call" ? "Call" : "Chat"}
                 </button>
@@ -106,7 +111,7 @@ export default function Home() {
             <label className="flex items-center gap-2">
               <span className="text-silt">Your name</span>
               <input
-                className="w-36 rounded-md border border-river/25 bg-white px-2 py-1"
+                className="w-36 rounded-full border border-river/15 bg-white px-3 py-1 shadow-sm"
                 value={customerId}
                 onChange={(e) => {
                   setCustomerId(e.target.value);
@@ -117,17 +122,19 @@ export default function Home() {
             <span className="text-xs text-silt">Same name next time = the desk remembers you.</span>
           </div>
 
-          <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-river/15 bg-white px-4">
-            {mode === "call" ? (
+          {mode === "call" ? (
+            <div className="rise py-2" style={{ "--d": "180ms" } as React.CSSProperties}>
               <CallPanel key={`${op}-${customerId}-${callKey}`} operatorName={opName} send={(m) => ask(m, "voice")} />
-            ) : (
+            </div>
+          ) : (
+            <div className="surface flex min-h-[60vh] flex-1 flex-col px-4">
               <>
                 <ol className="flex-1 space-y-3 overflow-y-auto py-3" aria-live="polite">
                   {messages.length === 0 && <li className="text-silt">Ask about a trip, a date, prices or rules, in any language.</li>}
                   {messages.map((m, i) => (
                     <li key={i} className={m.role === "user" ? "flex flex-col items-end" : ""}>
                       <span
-                        className={`inline-block max-w-[85%] rounded-lg px-3 py-2 ${m.role === "user" ? "bg-river text-white" : "bg-glacier"}`}
+                        className={`enter inline-block max-w-[85%] rounded-2xl px-3.5 py-2 ${m.role === "user" ? "rounded-br-sm bg-river text-white" : "rounded-bl-sm bg-glacier"}`}
                       >
                         {m.content}
                       </span>
@@ -144,26 +151,26 @@ export default function Home() {
                   }}
                 >
                   <input
-                    className="min-w-0 flex-1 rounded-md border border-river/25 px-3 py-2"
+                    className="min-w-0 flex-1 rounded-full border border-river/20 px-4 py-2"
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="Type a message"
                     aria-label="Message"
                   />
-                  <button className="rounded-md bg-river px-4 py-2 font-medium text-white disabled:opacity-40" disabled={busy || !input.trim()}>
+                  <button className="press rounded-full bg-river px-5 py-2 font-medium text-white disabled:opacity-40" disabled={busy || !input.trim()}>
                     Send
                   </button>
                 </form>
               </>
-            )}
-          </div>
+            </div>
+          )}
         </section>
 
         <aside className="flex flex-col">
           <h2 className="mb-2 flex items-center gap-2 font-display text-lg font-semibold">
             Your WhatsApp <Sim />
           </h2>
-          <div className="flex-1 rounded-lg bg-[#e5ddd5] p-3">
+          <div className="surface flex-1 overflow-hidden bg-[#efe7dd] p-3">
             {whatsapp.length === 0 ? (
               <p className="rounded-md bg-white/70 p-2 text-sm text-silt">
                 When the owner answers a question the desk couldn&apos;t, or a trip is rescheduled, the message arrives here.
@@ -171,7 +178,7 @@ export default function Home() {
             ) : (
               <ul className="space-y-2">
                 {whatsapp.map((m) => (
-                  <li key={m.id} className="max-w-[90%] rounded-lg bg-white p-2 text-sm shadow-sm">
+                  <li key={m.id} className="enter max-w-[90%] rounded-xl rounded-tl-sm bg-white p-2.5 text-sm shadow-sm">
                     <span className="block text-xs font-semibold text-rapid">{opName}</span>
                     {m.text}
                   </li>

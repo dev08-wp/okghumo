@@ -49,3 +49,106 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .listening { animation: none; }
 }
+
+/* ---------- Premium layer ---------- */
+body {
+  background:
+    radial-gradient(1200px 420px at 15% -120px, rgb(47 143 131 / 0.16), transparent 70%),
+    radial-gradient(900px 380px at 100% 0, rgb(14 59 67 / 0.08), transparent 70%),
+    var(--color-glacier);
+  background-attachment: fixed;
+}
+
+/* One raised surface for every panel: hairline edge + long soft shadow, tinted with river. */
+.surface {
+  background: white;
+  border: 1px solid rgb(14 59 67 / 0.08);
+  border-radius: 16px;
+  box-shadow:
+    0 1px 0 rgb(14 59 67 / 0.04),
+    0 18px 40px -24px rgb(14 59 67 / 0.35);
+}
+
+.press {
+  transition: transform 120ms ease, filter 120ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+.press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* Page-load: header lines rise in, staggered by --d. The one orchestrated moment per page. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.rise {
+  animation: rise 640ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+
+/* The river line under the date draws itself once. */
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+.draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 1400ms 250ms cubic-bezier(0.6, 0, 0.2, 1) forwards;
+}
+
+/* A new item arriving (needs-you, message): slides in. Answers a change, nothing idle moves. */
+@keyframes enter {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: none; }
+}
+.enter {
+  animation: enter 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+/* Live dot: the screen refreshes itself. */
+@keyframes live {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.live-dot {
+  animation: live 2s ease-in-out infinite;
+}
+
+/* Phone ringing: rings spread out from the avatar. */
+@keyframes ring {
+  from { transform: scale(1); opacity: 0.55; }
+  to { transform: scale(2.1); opacity: 0; }
+}
+.ring {
+  animation: ring 1.6s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+.ring-2 { animation-delay: 0.8s; }
+
+/* Voice bars while someone is talking. */
+@keyframes wave {
+  0%, 100% { transform: scaleY(0.25); }
+  50% { transform: scaleY(1); }
+}
+.wave > span {
+  transform-origin: center;
+  animation: wave 900ms ease-in-out infinite;
+}
+
+/* Loading placeholder. */
+@keyframes shimmer {
+  from { background-position: -400px 0; }
+  to { background-position: 400px 0; }
+}
+.skeleton {
+  border-radius: 8px;
+  background: linear-gradient(90deg, var(--color-mist) 0%, #e9f2f0 50%, var(--color-mist) 100%);
+  background-size: 800px 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rise, .enter, .draw, .live-dot, .ring, .wave > span, .skeleton { animation: none; }
+  .draw { stroke-dashoffset: 0; }
+  .press:active:not(:disabled) { transform: none; }
+}

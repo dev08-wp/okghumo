@@ -28,7 +28,7 @@ npm test
 npm run eval                 # test questions against the running app
 ```
 
-Deploying a test copy on Vercel: [docs/DEPLOY.md](docs/DEPLOY.md).
+Deploying a test copy on Vercel: [docs/DEPLOY.md](docs/DEPLOY.md). How the team tests it: [docs/TESTING.md](docs/TESTING.md).
 
 ## Team workflow
 - `main` is always demo-able. Work on branches, open small PRs.
