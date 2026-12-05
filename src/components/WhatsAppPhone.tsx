@@ -106,7 +106,7 @@ export function WhatsAppPhone({ operatorId, operatorName, customerId }: { operat
           </p>
           {thread.length === 0 && !pendingText && (
             <p className="mx-auto mt-6 max-w-[16rem] text-center text-sm text-silt">
-              No messages yet. Press &quot;Simulate a missed call&quot; to get the business&apos;s first message, or just write to them.
+              No messages yet. Press &quot;Call the business&quot; to get their first message after a missed call, or just write to them.
             </p>
           )}
           {thread.map((m, i) => (
