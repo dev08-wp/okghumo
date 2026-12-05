@@ -4,11 +4,12 @@
 // Messages go through the same desk as everything else: FAQ first, then the AI with its rules.
 // Owner replies (from the owner screen) arrive here too.
 import { useCallback, useEffect, useRef, useState } from "react";
+import { STATIC_DEMO } from "@/lib/static/demo";
 
 type Item = {
   at: string;
   from: "customer" | "business";
-  kind: "customer" | "auto" | "faq" | "ai" | "owner";
+  kind: "customer" | "auto" | "desk" | "faq" | "ai" | "owner";
   text: string;
   sources?: string[];
 };
@@ -16,8 +17,9 @@ type Item = {
 const TAG: Record<Item["kind"], string> = {
   customer: "",
   auto: "Sent automatically after the missed call",
-  faq: "Owner's approved FAQ answer",
-  ai: "AI desk",
+  desk: "Desk menu / ticket (no AI)",
+  faq: "FAQ answer, word for word (no AI)",
+  ai: STATIC_DEMO ? "Sent to the owner (no AI in the demo)" : "AI desk",
   owner: "Owner",
 };
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });

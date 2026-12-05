@@ -10,7 +10,10 @@
     "test": "node --test tests/",
     "typecheck": "tsc --noEmit",
     "eval": "node scripts/eval.ts",
-    "phone-check": "node scripts/phone-check.ts"
+    "phone-check": "node scripts/phone-check.ts",
+    "faq": "node scripts/faq.ts",
+    "build:pages": "STATIC_DEMO=1 next build",
+    "phone-rules": "node scripts/phone-rules.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

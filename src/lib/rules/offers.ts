@@ -32,3 +32,18 @@ export function checkOffers(
       return { ...base, status: "applies", why: "all conditions met" };
     });
 }
+
+/** Offers that haven't ended by `today` (ISO date). Their other conditions are checked per booking. */
+export function activeOffers(offers: Offer[], today: string): Offer[] {
+  return offers.filter((o) => o.text.trim() && (!o.valid_to || o.valid_to >= today));
+}
+
+/** Plain conditions of an offer, from its own fields, for showing it to customers. */
+export function offerConditions(o: Offer): string {
+  const c: string[] = [];
+  if (o.min_group_size !== null) c.push(`groups of ${o.min_group_size}+`);
+  if (o.valid_from && o.valid_to) c.push(`trips from ${o.valid_from} to ${o.valid_to}`);
+  else if (o.valid_from) c.push(`trips from ${o.valid_from}`);
+  else if (o.valid_to) c.push(`trips till ${o.valid_to}`);
+  return c.join(", ");
+}
