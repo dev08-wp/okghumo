@@ -11,7 +11,15 @@ export async function GET(request: Request) {
       storage: storageKind(),
       operator: kb.operator,
       settings: kb.settings,
-      activities: kb.activities.map((a) => ({ id: a.id, name: a.name, last_checked: a.last_checked })),
+      activities: kb.activities.map((a) => ({ id: a.id, name: a.name, type: a.type, last_checked: a.last_checked })),
+      // What the desk knows, so the owner sees every saved listing change on Today.
+      setup: {
+        slots: kb.slots.length,
+        offers: kb.offers.length,
+        policies_filled: Object.values(kb.policies).filter((v) => v !== null && String(v).trim() !== "").length,
+        policies_total: Object.keys(kb.policies).length,
+        faq: kb.faq.length,
+      },
       ...(await dashboard(kb)),
     });
   } catch {

@@ -5,13 +5,14 @@
 import { useCallback, useEffect, useState } from "react";
 import type { dashboard, Stage } from "@/lib/store";
 import type { Settings } from "./types";
-import { Btn, CountUp, LiveDot, PageSkeleton, Pill, Rise, RiverLine, SeatDots, Section, Sim, TopBar, Unknown, post, slotTime, time, useOperator } from "./ui";
+import { Btn, CountUp, LiveDot, PageSkeleton, Pill, Rise, RiverLine, SeatDots, Section, Sim, TopBar, post, slotTime, time, useOperator } from "./ui";
 
 type Data = Awaited<ReturnType<typeof dashboard>> & {
   storage: "redis" | "file" | "tmp";
   operator: { id: string; name: string };
   settings: Settings;
-  activities: { id: string; name: string; last_checked: string | null }[];
+  activities: { id: string; name: string; type: "day_activity" | "multi_day_trip"; last_checked: string | null }[];
+  setup: { slots: number; offers: number; policies_filled: number; policies_total: number; faq: number };
 };
 type Act = (b: Record<string, unknown>) => Promise<void>;
 
@@ -113,6 +114,19 @@ export default function Operator() {
             </p>
           )}
           {err && <p className="mt-3 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{err}</p>}
+          {data.activities.length === 0 && (
+            <Rise i={3}>
+              <a
+                href={`/operator/listings?op=${op}`}
+                className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-jacket/30 border-l-4 border-l-jacket bg-jacket-wash/70 px-4 py-3 hover:bg-jacket-wash"
+              >
+                <span>
+                  <b>Add your first trip or activity.</b> Business details, offers and policies are saved, but the desk can&apos;t sell anything yet.
+                </span>
+                <span className="shrink-0 font-medium text-jacket">Open Listings</span>
+              </a>
+            </Rise>
+          )}
         </header>
 
         <div className="rise grid gap-6 lg:grid-cols-[3fr_2fr]" style={{ "--d": "300ms" } as React.CSSProperties}>
@@ -308,22 +322,88 @@ export default function Operator() {
           </Section>
         )}
 
-        <Section title="Listings last checked by you">
-          {data.activities.length === 0 ? (
-            <p className="text-silt">
-              No listings yet. <a className="underline" href={`/operator/listings?op=${op}`}>Add your first one</a>.
-            </p>
-          ) : (
-            <ul className="flex flex-wrap gap-2">
-              {data.activities.map((a) => (
-                <li key={a.id}>
-                  {a.name}: {a.last_checked ? <span className="num">{a.last_checked}</span> : <Unknown label="never" />}
-                </li>
-              ))}
-            </ul>
-          )}
+        <Section
+          title="What the desk knows"
+          aside={
+            <a className="underline" href={`/operator/listings?op=${op}`}>
+              Edit in Listings
+            </a>
+          }
+        >
+          <Known data={data} op={op} />
         </Section>
       </main>
+    </>
+  );
+}
+
+function Row({ ok, label, children }: { ok: boolean; label: string; children: React.ReactNode }) {
+  return (
+    <li className="flex items-start gap-3 py-2.5">
+      <span
+        className={`mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] ${ok ? "bg-rapid text-white" : "border border-dashed border-silt"}`}
+        aria-label={ok ? "set" : "not set"}
+      >
+        {ok ? "✓" : ""}
+      </span>
+      <span className="w-40 shrink-0 font-medium">{label}</span>
+      <span className="min-w-0 flex-1 text-silt">{children}</span>
+    </li>
+  );
+}
+
+/** Everything saved on the Listings page, so the owner sees each change land here. */
+function Known({ data, op }: { data: Data; op: string }) {
+  const o = data.operator as Data["operator"] & { location?: string | null; office_hours?: string | null; owner_name?: string | null; languages?: string[] };
+  const st = data.settings;
+  const s = data.setup;
+  const listings = `/operator/listings?op=${op}`;
+  return (
+    <>
+      {data.activities.length === 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-xl border border-jacket/30 border-l-4 border-l-jacket bg-jacket-wash/60 px-4 py-3">
+          <p className="flex-1">
+            <b>No trips or activities yet.</b> The desk can answer about your business, offers and policies, but it can&apos;t sell anything until you
+            add one.
+          </p>
+          <a href={listings} className="press rounded-lg bg-jacket px-3.5 py-1.5 text-sm font-medium text-white">
+            Add a trip or activity
+          </a>
+        </div>
+      )}
+      <ul className="divide-y divide-mist">
+        <Row ok={data.activities.length > 0} label="Trips and activities">
+          {data.activities.length === 0
+            ? "None yet"
+            : data.activities.map((a, i) => (
+                <span key={a.id}>
+                  {i > 0 && ", "}
+                  <span className="text-river">{a.name}</span> ({a.type === "multi_day_trip" ? "trip" : "activity"}, checked{" "}
+                  {a.last_checked ? <span className="num">{a.last_checked}</span> : "never"})
+                </span>
+              ))}
+        </Row>
+        <Row ok={s.slots > 0} label="Dates and seats">
+          {s.slots ? `${s.slots} ${s.slots === 1 ? "slot" : "slots"}` : "None yet: the desk won't offer any date"}
+        </Row>
+        <Row ok={!!(o.location && o.office_hours)} label="Business details">
+          {[o.location, o.office_hours, o.owner_name && `owner ${o.owner_name}`, o.languages?.length ? o.languages.join(", ") : null]
+            .filter(Boolean)
+            .join(" · ") || "Not filled in"}
+        </Row>
+        <Row ok={s.offers > 0} label="Offers">
+          {s.offers ? `${s.offers} ${s.offers === 1 ? "offer" : "offers"}` : "None: the desk gives no discounts"}
+        </Row>
+        <Row ok={s.policies_filled === s.policies_total} label="Policies">
+          {s.policies_filled} of {s.policies_total} filled in
+        </Row>
+        <Row ok={st.staff.length > 0} label="Staff for handovers">
+          {st.staff.length ? st.staff.map((x) => x.name).join(", ") : "Nobody yet: handovers go to the owner"}
+        </Row>
+        <Row ok={st.hold_expiry_min !== null} label="Seat holds">
+          {st.hold_expiry_min !== null ? `Held for ${st.hold_expiry_min} min until the deposit` : "Not decided: the desk only takes details"}
+        </Row>
+      </ul>
     </>
   );
 }

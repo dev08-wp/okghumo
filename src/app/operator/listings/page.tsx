@@ -165,7 +165,15 @@ export default function Listings() {
         )}
       </header>
 
-      <Section title="Listings">
+      <Section title="Trips and activities">
+        {kb.activities.length === 0 && (
+          <div className="mb-2 rounded-xl border border-jacket/30 border-l-4 border-l-jacket bg-jacket-wash/60 px-4 py-3">
+            <p className="font-medium">Add your first trip or activity</p>
+            <p className="text-sm text-silt">
+              Pick the type, type its name and press Enter. Its full form (price, ages, plan, stay, food, photos) opens right below.
+            </p>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2">
           {kb.activities.map((a) => (
             <button
