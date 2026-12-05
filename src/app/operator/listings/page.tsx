@@ -210,6 +210,7 @@ export default function Listings() {
       {activity && <Slots a={activity} slots={kb.slots.filter((s) => s.activity_id === activity.id)} save={save} />}
       {activity && <AskTheAI operatorId={op} />}
 
+      <Faqs kb={kb} save={save} />
       <Offers kb={kb} save={save} />
       <OperatorSettings kb={kb} save={save} />
     </main>
@@ -596,6 +597,66 @@ function Slots({ a, slots, save }: { a: Activity; slots: Slot[]; save: Save }) {
   );
 }
 
+/** Approved answers to common questions. Sent word for word, before the AI is asked. */
+function Faqs({ kb, save }: { kb: OperatorKB; save: Save }) {
+  const [q, setQ] = useState("");
+  const [a, setA] = useState("");
+  const [expires, setExpires] = useState("");
+  const add = () =>
+    save({ kind: "faq_add", q: q.trim(), a: a.trim(), expires_at: expires || null }).then((r) => {
+      if (r) {
+        setQ("");
+        setA("");
+        setExpires("");
+      }
+      return r;
+    });
+  const ready = q.trim().length >= 3 && !!a.trim();
+  useDirty("faq", "new FAQ", ready, add);
+  const today = new Date().toISOString().slice(0, 10);
+  return (
+    <Section title="FAQ: answers sent word for word" aside={kb.faq.length ? `${kb.faq.length} saved` : undefined}>
+      <p className="mb-3 text-sm text-silt">
+        When a customer asks one of these, they get your answer exactly as written, without the AI. Questions about a specific person or group
+        (ages, health, group size) always go to the AI and its rules instead.
+      </p>
+      {kb.faq.length > 0 && (
+        <ul className="mb-3 divide-y divide-mist">
+          {kb.faq.map((f) => (
+            <li key={f.q} className="py-2 text-sm">
+              <div className="flex items-start gap-2">
+                <div className="flex-1">
+                  <p className="font-medium">{f.q}</p>
+                  <p className="text-silt">{f.a}</p>
+                  {f.expires_at && (
+                    <p className={`text-xs ${f.expires_at < today ? "text-danger" : "text-silt"}`}>
+                      {f.expires_at < today ? "Expired" : "Used until"} {f.expires_at}
+                    </p>
+                  )}
+                </div>
+                <button className="text-xs text-danger underline" onClick={() => save({ kind: "faq_delete", q: f.q })}>
+                  remove
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="grid gap-2 text-sm md:grid-cols-2">
+        <TextOrNull label="Question customers ask" value={q || null} onChange={(v) => setQ(v ?? "")} placeholder="e.g. Is there parking?" />
+        <TextOrNull label="Your answer" value={a || null} onChange={(v) => setA(v ?? "")} placeholder="Exactly what customers should read" area />
+        <label className="block">
+          <span className="text-river">Stop using it after (optional)</span>
+          <input type="date" className="block rounded-lg border border-river/20 bg-white px-2 py-1" value={expires} onChange={(e) => setExpires(e.target.value)} />
+        </label>
+      </div>
+      <Btn className="mt-2" kind="primary" disabled={!ready} onClick={add}>
+        + Add FAQ
+      </Btn>
+    </Section>
+  );
+}
+
 const BLANK_OFFER: Offer = { id: "", text: "", activity_ids: null, min_group_size: null, valid_from: null, valid_to: null };
 function Offers({ kb, save }: { kb: OperatorKB; save: Save }) {
   const [o, setO] = useState<Offer>(BLANK_OFFER);
@@ -683,6 +744,13 @@ function OperatorSettings({ kb, save }: { kb: OperatorKB; save: Save }) {
           label="AI may hold seats for (minutes) until the deposit is paid. Not decided = AI only takes details"
           value={settings.hold_expiry_min}
           onChange={(v) => setSettings({ ...settings, hold_expiry_min: v && v > 0 ? Math.round(v) : null })}
+        />
+        <TextOrNull
+          label="First WhatsApp message after a missed call ({business} = your business name)"
+          value={settings.missed_call_message ?? null}
+          onChange={(v) => setSettings({ ...settings, missed_call_message: v ?? undefined })}
+          placeholder="Empty = “Namaste! Sorry we missed your call. This is {business} on WhatsApp. How can we help you?”"
+          area
         />
         <TextOrNull label="Callback promise the AI may give" value={settings.callback_promise} onChange={(v) => setSettings({ ...settings, callback_promise: v })} placeholder="Empty = AI promises no time" />
       </div>

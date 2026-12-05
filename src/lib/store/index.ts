@@ -27,8 +27,11 @@ export interface Customer {
   history: { field: string; from: unknown; to: unknown; at: string }[];
   createdAt: string;
 }
+export type Channel = "chat" | "voice" | "whatsapp";
 export interface EnquiryTurn {
   at: string;
+  /** Which channel this turn happened on (older turns: see Enquiry.channel). */
+  channel?: Channel;
   role: "customer" | "assistant";
   text: string;
   tools?: { name: string; input: unknown; output: unknown }[];
@@ -40,7 +43,7 @@ export interface Enquiry {
   id: string;
   operatorId: string;
   customerId: string;
-  channel: "chat" | "voice";
+  channel: Channel;
   turns: EnquiryTurn[];
   createdAt: string;
 }
@@ -98,7 +101,17 @@ export interface SlotChange {
   externalSeats: number;
 }
 
+/** [SIMULATED] A call the owner missed; the desk messages the caller on WhatsApp straight away. */
+export interface MissedCall {
+  id: string;
+  operatorId: string;
+  customerId: string;
+  phone: string;
+  at: string;
+}
+
 interface DB {
+  missedCalls: MissedCall[];
   customers: Customer[];
   enquiries: Enquiry[];
   holds: Hold[];
@@ -110,6 +123,7 @@ interface DB {
 
 // ---------- storage (src/lib/storage.ts: Upstash Redis on Vercel, JSON file locally) ----------
 const empty = (): DB => ({
+  missedCalls: [],
   customers: [],
   enquiries: [],
   holds: [],
@@ -328,7 +342,7 @@ export async function appendTurns(operatorId: string, customerId: string, channe
     e = { id: randomUUID(), operatorId, customerId, channel, turns: [], createdAt: iso() };
     db.enquiries.push(e);
   }
-  e.turns.push(...turns);
+  e.turns.push(...turns.map((t) => ({ ...t, channel: t.channel ?? channel })));
   await write(db);
   return e;
 }
@@ -515,14 +529,29 @@ export async function dashboard(kb: OperatorKB) {
   const expiringHolds = holds.filter((h) => h.state === "held" && h.expiresAt && new Date(h.expiresAt) <= soon);
   const urgency = { urgent: 0, normal: 1, low: 2 };
 
+  const missed = mine(db.missedCalls, operatorId).sort((a, b) => b.at.localeCompare(a.at));
+  const turnsOn = (ch: Channel) => (e: Enquiry) => e.turns.some((t) => (t.channel ?? e.channel) === ch && t.role === "customer");
+
   return {
     counts: {
       calls: enquiries.filter((e) => e.channel === "voice").length,
       chats: enquiries.filter((e) => e.channel === "chat").length,
+      missed_calls: missed.length,
+      whatsapp: enquiries.filter(turnsOn("whatsapp")).length,
       ai_replies: enquiries.reduce((n, e) => n + e.turns.filter((t) => t.role === "assistant").length, 0),
       blocked_replies: followUps.filter((f) => f.kind === "blocked_reply").length,
     },
     funnel,
+    missedCalls: missed.map((m) => {
+      const e = enquiries.find((x) => x.customerId === m.customerId);
+      const replies = e?.turns.filter((t) => t.role === "customer" && (t.channel ?? e.channel) === "whatsapp" && t.at >= m.at) ?? [];
+      return {
+        ...m,
+        replied: replies.length > 0,
+        lastMessage: replies.at(-1)?.text ?? null,
+        stage: customers.find((c) => c.id === m.customerId)?.stage ?? "enquiry",
+      };
+    }),
     needsYouNow: {
       followUps: followUps.filter((f) => f.status === "open").sort((a, b) => urgency[a.urgency] - urgency[b.urgency]),
       questionGroups: groups,
@@ -537,4 +566,59 @@ export async function dashboard(kb: OperatorKB) {
     followUps,
     outbox,
   };
+}
+
+// ---------- missed calls → WhatsApp [SIMULATED: no real phone or WhatsApp is connected] ----------
+export const defaultMissedCallMessage = (business: string) =>
+  `Namaste! Sorry we missed your call. This is ${business} on WhatsApp. How can we help you?`;
+
+/** Logs a missed call and sends the first WhatsApp message to the caller at once. */
+export async function logMissedCall(kb: OperatorKB, phone: string) {
+  const operatorId = kb.operator.id;
+  const customerId = phone;
+  await getOrCreateCustomer(operatorId, customerId);
+  const custom = kb.settings.missed_call_message?.trim();
+  const text = custom ? custom.replaceAll("{business}", kb.operator.name) : defaultMissedCallMessage(kb.operator.name);
+  const at = iso();
+  const db = await read();
+  const call: MissedCall = { id: randomUUID(), operatorId, customerId, phone, at };
+  db.missedCalls.push(call);
+  await write(db);
+  await appendTurns(operatorId, customerId, "whatsapp", [{ at, role: "assistant", text, sources: ["Missed-call message"] }]);
+  return { call, text };
+}
+
+export type ThreadItem = {
+  at: string;
+  from: "customer" | "business";
+  /** auto = missed-call message, faq = approved answer, ai = AI desk, owner = owner's own reply */
+  kind: "customer" | "auto" | "faq" | "ai" | "owner";
+  text: string;
+  sources?: string[];
+};
+
+/** The customer's WhatsApp chat: desk turns on WhatsApp + every message the owner sent them. */
+export async function whatsappThread(operatorId: string, customerId: string): Promise<ThreadItem[]> {
+  const db = await read();
+  const e = db.enquiries.find((x) => x.operatorId === operatorId && x.customerId === customerId);
+  const turns: ThreadItem[] = (e?.turns ?? [])
+    .filter((t) => (t.channel ?? e!.channel) === "whatsapp")
+    .map((t) => ({
+      at: t.at,
+      from: t.role === "customer" ? "customer" : "business",
+      kind:
+        t.role === "customer"
+          ? "customer"
+          : t.sources?.includes("Missed-call message")
+            ? "auto"
+            : t.sources?.some((s) => s.startsWith("FAQ"))
+              ? "faq"
+              : "ai",
+      text: t.text,
+      sources: t.sources,
+    }));
+  const owner: ThreadItem[] = mine(db.outbox, operatorId)
+    .filter((m) => m.customerId === customerId && m.status === "sent")
+    .map((m) => ({ at: m.createdAt, from: "business", kind: "owner", text: m.text }));
+  return [...turns, ...owner].sort((a, b) => a.at.localeCompare(b.at));
 }

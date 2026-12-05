@@ -1,5 +1,7 @@
 import type { OperatorKB } from "../kb/types";
 import * as store from "../store";
+import type { Channel } from "../store";
+import { matchFaq, type FaqEntry } from "./faq";
 import { systemPrompt, memoryNote } from "./system-prompt";
 import { TOOLS, runTool, sourceLabel, type ToolCtx } from "./tools";
 import { checkGrounding, SAFE_FALLBACK } from "./grounding";
@@ -10,7 +12,7 @@ const MAX_STEPS = 8;
 export interface ChatInput {
   kb: OperatorKB;
   customerId: string;
-  channel: "chat" | "voice";
+  channel: Channel;
   /** Plain-text history from the client; last item must be the customer's new message. */
   messages: { role: "user" | "assistant"; content: string }[];
   /** "Ask the AI" preview / evals: no writes, nothing on the dashboard. */
@@ -32,12 +34,39 @@ export async function chat({ kb, customerId, channel, messages, preview = false 
   const customer = preview ? null : await store.getOrCreateCustomer(opId, customerId);
   const ctx: ToolCtx = { kb, customerId, channel, preview };
   const trace: ChatOutput["tools"] = [];
-  const turns: Turn[] = messages.map((m) =>
-    m.role === "user" ? { role: "user", text: m.content } : { role: "assistant", text: m.content, toolCalls: [] },
-  );
   const today = new Date().toISOString().slice(0, 10);
+  const last = messages[messages.length - 1].content;
+
+  // 1. FAQ first: a common question gets the owner's approved answer word for word, no model call.
+  const faqs: FaqEntry[] = [
+    ...kb.faq.filter((f) => !f.expires_at || f.expires_at >= today).map((f) => ({ q: f.q, a: f.a, source: "listing" as const })),
+    ...(await store.taughtAnswers(opId)).map((q) => ({ q: q.question, a: q.answer!, source: "taught" as const })),
+  ];
+  const hit = matchFaq(last, faqs);
+  if (hit) {
+    const sources = [`FAQ: ${hit.q}`];
+    const tools = [{ name: "faq", input: { message: last }, output: { question: hit.q, answer: hit.a, source: hit.source } }];
+    if (!preview) {
+      const now = new Date().toISOString();
+      await store.appendTurns(opId, customerId, channel, [
+        { at: now, role: "customer", text: last },
+        { at: now, role: "assistant", text: hit.a, tools, sources, flagged: [] },
+      ]);
+    }
+    return { reply: hit.a, tools, sources, flagged: [], model: "faq (no AI)" };
+  }
+
+  // 2. Everything else: the AI desk. Messages we sent before the customer's first one (e.g. the
+  // missed-call WhatsApp) go into the note, because models expect the conversation to open with the customer.
+  let start = 0;
+  while (start < messages.length && messages[start].role === "assistant") start++;
+  const opening = messages.slice(0, start).map((m) => m.content);
+  const turns: Turn[] = messages
+    .slice(start)
+    .map((m) => (m.role === "user" ? { role: "user", text: m.content } : { role: "assistant", text: m.content, toolCalls: [] }));
   const system = systemPrompt(kb, channel);
-  const volatile = memoryNote(customer, today);
+  const volatile =
+    memoryNote(customer, today) + (opening.length ? `\nBefore the customer wrote, we sent them: ${opening.map((t) => `"${t}"`).join(" ")}` : "");
 
   let reply = "";
   for (let step = 0; step < MAX_STEPS; step++) {
@@ -89,7 +118,7 @@ export async function chat({ kb, customerId, channel, messages, preview = false 
   if (!preview) {
     const now = new Date().toISOString();
     await store.appendTurns(opId, customerId, channel, [
-      { at: now, role: "customer", text: messages[messages.length - 1].content },
+      { at: now, role: "customer", text: last },
       { at: now, role: "assistant", text: reply, tools: trace, sources, flagged },
     ]);
   }

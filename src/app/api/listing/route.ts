@@ -31,6 +31,14 @@ const Body = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("settings"), operatorId: z.string(), data: SettingsSchema }),
   z.object({ kind: z.literal("operator"), operatorId: z.string(), data: OperatorKBSchema.shape.operator }),
   z.object({ kind: z.literal("policies"), operatorId: z.string(), data: OperatorKBSchema.shape.policies }),
+  z.object({
+    kind: z.literal("faq_add"),
+    operatorId: z.string(),
+    q: z.string().trim().min(3).max(300),
+    a: z.string().trim().min(1).max(2000),
+    expires_at: z.string().nullable().default(null),
+  }),
+  z.object({ kind: z.literal("faq_delete"), operatorId: z.string(), q: z.string() }),
 ]);
 
 const slug = (s: string) =>
@@ -90,6 +98,15 @@ export async function PUT(request: Request) {
       break;
     case "policies":
       kb.policies = b.data;
+      break;
+    case "faq_add":
+      kb.faq = [
+        ...kb.faq.filter((f) => f.q.toLowerCase() !== b.q.toLowerCase()),
+        { q: b.q, a: b.a, approved_by: kb.operator.owner_name ?? "owner", expires_at: b.expires_at },
+      ];
+      break;
+    case "faq_delete":
+      kb.faq = kb.faq.filter((f) => f.q !== b.q);
       break;
   }
 

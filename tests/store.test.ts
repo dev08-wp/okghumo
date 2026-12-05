@@ -88,3 +88,15 @@ test("taught answer stops being used after it expires", async () => {
   await store.answerQuestion(OP, q.id, "Owner reply", "teach", "2026-01-01T00:00:00Z");
   assert.equal((await store.taughtAnswers(OP, new Date("2026-06-01"))).length, 0);
 });
+
+test("missed call → WhatsApp message goes out at once and the chat thread includes owner replies", async () => {
+  const { text } = await store.logMissedCall(K, "0000000001");
+  assert.match(text, /missed your call/);
+  await store.appendTurns(OP, "0000000001", "whatsapp", [{ at: new Date().toISOString(), role: "customer", text: "hi" }]);
+  await store.addOutbox(OP, "0000000001", "owner says hello", "test", "sent");
+  const thread = await store.whatsappThread(OP, "0000000001");
+  assert.deepEqual(thread.map((t) => t.kind), ["auto", "customer", "owner"]);
+  const d = await store.dashboard(K);
+  assert.equal(d.counts.missed_calls, 1);
+  assert.equal(d.missedCalls[0].replied, true);
+});

@@ -65,6 +65,8 @@
 
 Env for tests/smoke runs: `STORE_FILE` (runtime store path), `KB_DIR` (operators folder).
 
+Missed call → WhatsApp (simulated): `missed_call` action logs the call and sends the first message (`store.logMissedCall`); `/api/whatsapp` returns the chat thread (desk turns on channel `whatsapp` + owner messages); `/api/chat` with `channel: "whatsapp"` answers. In the agent, `src/lib/ai/faq.ts` answers approved FAQs word for word before any model call (strict match; personal/numeric questions always go to the model and rules).
+
 Storage (`src/lib/storage.ts`): Upstash Redis when its env vars are set (Vercel), JSON files locally, `/tmp` on Vercel without Redis (not persistent; the owner screen warns). `src/proxy.ts` asks for `SITE_PASSWORD` on every route when it's set. Voice: `/api/voice` (which engine), `/api/voice/stt` (ElevenLabs Scribe), `/api/voice/tts` (ElevenLabs TTS); the call UI is `src/components/CallPanel.tsx`.
 
 ## Secrets

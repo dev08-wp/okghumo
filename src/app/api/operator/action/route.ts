@@ -22,6 +22,10 @@ const Body = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("assign_followup"), operatorId: z.string(), followUpId: z.string(), owner: z.string().nullable() }),
   z.object({ action: z.literal("close_followup"), operatorId: z.string(), followUpId: z.string() }),
+  /** [SIMULATED] Someone called and nobody picked up → the desk messages them on WhatsApp. Use made-up numbers only. */
+  z.object({ action: z.literal("missed_call"), operatorId: z.string(), phone: z.string().trim().regex(/^\+?[0-9][0-9 -]{3,18}$/, "digits only") }),
+  /** Owner writes to the customer in their WhatsApp chat [SIMULATED]. */
+  z.object({ action: z.literal("send_whatsapp"), operatorId: z.string(), customerId: z.string().min(1).max(64), text: z.string().trim().min(1).max(2000) }),
 ]);
 
 export async function POST(request: Request) {
@@ -59,6 +63,10 @@ export async function POST(request: Request) {
         return Response.json(await store.updateFollowUp(op, b.followUpId, { owner: b.owner }));
       case "close_followup":
         return Response.json(await store.updateFollowUp(op, b.followUpId, { status: "done" }));
+      case "missed_call":
+        return Response.json(await store.logMissedCall(kb, b.phone.replace(/[ -]/g, "")));
+      case "send_whatsapp":
+        return Response.json(await store.addOutbox(op, b.customerId, b.text, "Owner reply on WhatsApp", "sent"));
     }
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 });

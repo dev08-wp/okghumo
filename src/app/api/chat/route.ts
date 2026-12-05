@@ -6,7 +6,7 @@ import { LLMBusyError } from "@/lib/ai/llm";
 const Body = z.object({
   operatorId: z.string(),
   customerId: z.string().min(1).max(64),
-  channel: z.enum(["chat", "voice"]).default("chat"),
+  channel: z.enum(["chat", "voice", "whatsapp"]).default("chat"),
   preview: z.boolean().default(false),
   messages: z
     .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) }))

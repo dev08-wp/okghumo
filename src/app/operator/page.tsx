@@ -100,6 +100,8 @@ export default function Operator() {
           </Rise>
           <Rise i={2}>
             <p className="mt-2 max-w-prose text-silt">
+              <b className="num text-river"><CountUp value={c.missed_calls} /></b> missed {c.missed_calls === 1 ? "call" : "calls"} followed up on WhatsApp,{" "}
+              <b className="num text-river"><CountUp value={c.whatsapp} /></b> WhatsApp {c.whatsapp === 1 ? "chat" : "chats"},{" "}
               <b className="num text-river"><CountUp value={c.calls} /></b> {c.calls === 1 ? "call" : "calls"},{" "}
               <b className="num text-river"><CountUp value={c.chats} /></b> {c.chats === 1 ? "chat" : "chats"} and{" "}
               <b className="num text-river"><CountUp value={c.ai_replies} /></b> {c.ai_replies === 1 ? "AI reply" : "AI replies"} so far.
@@ -128,6 +130,8 @@ export default function Operator() {
             </Rise>
           )}
         </header>
+
+        <MissedCalls data={data} op={op} act={act} customerName={customerName} />
 
         <div className="rise grid gap-6 lg:grid-cols-[3fr_2fr]" style={{ "--d": "300ms" } as React.CSSProperties}>
           <Section title="Needs you" aside={nynCount ? plural(nynCount, "item") : undefined}>
@@ -405,6 +409,101 @@ function Known({ data, op }: { data: Data; op: string }) {
         </Row>
       </ul>
     </>
+  );
+}
+
+const MISSED_STAGE: Partial<Record<Stage, string>> = { held: "Seats held", confirmed: "Booked", done: "Booked", cancelled: "Cancelled", lost: "Hold expired" };
+
+/** [SIMULATED] Missed calls, each followed by an instant WhatsApp message from the desk. */
+function MissedCalls({ data, op, act, customerName }: { data: Data; op: string; act: Act; customerName: (id: string) => string }) {
+  const [phone, setPhone] = useState("");
+  const valid = /^\+?[0-9][0-9 -]{3,18}$/.test(phone.trim());
+  return (
+    <Section
+      title="Missed calls"
+      aside={
+        <span className="flex items-center gap-2">
+          Each one gets a WhatsApp message at once <Sim />
+        </span>
+      }
+      className="rise"
+    >
+      <form
+        className="mb-3 flex flex-wrap items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!valid) return;
+          act({ action: "missed_call", phone: phone.trim() }).then(() => setPhone(""));
+        }}
+      >
+        <input
+          className="w-52 rounded-lg border border-river/20 bg-white px-3 py-1.5 font-display tracking-wide"
+          placeholder="Made-up number, e.g. 0000000002"
+          aria-label="Caller's number (made-up)"
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+        />
+        <Btn kind="primary" type="submit" disabled={!valid}>
+          Simulate a missed call
+        </Btn>
+      </form>
+      {data.missedCalls.length === 0 ? (
+        <p className="text-silt">No missed calls yet. When you miss one, the desk messages the caller on WhatsApp and keeps the chat going.</p>
+      ) : (
+        <ul className="divide-y divide-mist">
+          {data.missedCalls.map((m) => (
+            <MissedRow key={m.id} m={m} op={op} act={act} name={customerName(m.customerId)} />
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function MissedRow({ m, op, act, name }: { m: Data["missedCalls"][number]; op: string; act: Act; name: string }) {
+  const [reply, setReply] = useState("");
+  const stage = MISSED_STAGE[m.stage];
+  return (
+    <li className="enter py-2.5">
+      <details className="group">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="num font-semibold">{m.phone}</span>
+          {name !== m.customerId && <span>{name}</span>}
+          <span className="text-sm text-silt">{time(m.at)}</span>
+          {stage ? (
+            <Pill tone={m.stage === "cancelled" || m.stage === "lost" ? "danger" : "rapid"}>{stage}</Pill>
+          ) : m.replied ? (
+            <Pill tone="river">Chatting on WhatsApp</Pill>
+          ) : (
+            <Pill tone="muted">Messaged, no reply yet</Pill>
+          )}
+          {m.lastMessage && <span className="min-w-0 flex-1 truncate text-sm text-silt">“{m.lastMessage}”</span>}
+          <span className="ml-auto text-sm text-silt group-open:hidden">Reply</span>
+        </summary>
+        <form
+          className="mt-2 flex flex-wrap gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!reply.trim()) return;
+            act({ action: "send_whatsapp", customerId: m.customerId, text: reply.trim() }).then(() => setReply(""));
+          }}
+        >
+          <input
+            className="min-w-0 flex-1 rounded-lg border border-river/20 bg-white px-3 py-1.5 text-sm"
+            placeholder="Write to them yourself on WhatsApp"
+            aria-label="Your WhatsApp reply"
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+          />
+          <Btn kind="act" type="submit" disabled={!reply.trim()}>
+            Send
+          </Btn>
+          <a className="self-center text-sm text-rapid underline" href={`/?op=${op}&phone=${encodeURIComponent(m.phone)}`}>
+            See their chat
+          </a>
+        </form>
+      </details>
+    </li>
   );
 }
 

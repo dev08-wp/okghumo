@@ -1,5 +1,17 @@
 # How the team tests the MVP (no real phone line)
 
+## MVP flow (mentor's direction): missed call → WhatsApp chatbot
+
+1. Customer view (`/`): type a made-up number (e.g. `0000000001`) and press **Call the business (nobody answers)**. Or use **Simulate a missed call** on the owner's Today screen.
+2. The business's first WhatsApp message appears at once in the phone on the customer view (text editable in Listings → AI desk settings).
+3. Keep chatting:
+   - a question that matches an **FAQ** (Listings → FAQ) gets the owner's answer word for word, labelled "Owner's approved FAQ answer", with no AI call;
+   - anything else goes to the **AI desk** (needs an LLM key), which uses only the listing and the rules;
+   - unknown questions go to **Needs you**; the owner's reply lands in the same chat.
+4. Today screen → **Missed calls**: each call shows whether the caller replied, their last message, their stage, and a box to write to them yourself.
+
+All of this is simulated: no real phone call or WhatsApp message.
+
 Calls are tested in the browser: the customer view has a phone screen that rings, picks up, listens and speaks, using the same AI desk a real phone line would use later. Everything the "customer" says lands on the owner screen like a real enquiry.
 
 ## 0. Before anything: fill the listing (the team decides the values)

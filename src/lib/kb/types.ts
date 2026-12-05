@@ -113,6 +113,8 @@ export const SettingsSchema = z.object({
   hold_expiry_min: z.number().int().positive().nullable(),
   /** What the AI may promise about callbacks, e.g. "within 2 hours". null = promise no time. */
   callback_promise: nullableString,
+  /** First WhatsApp message after a missed call. {business} = business name. null = default text. */
+  missed_call_message: nullableString.optional(),
   staff: z.array(z.object({ name: z.string(), role: nullableString })),
 });
 

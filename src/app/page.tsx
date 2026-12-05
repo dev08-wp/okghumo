@@ -1,191 +1,166 @@
 "use client";
 
-// Customer view: call or chat with the desk as a customer would.
-// Right side is the customer's WhatsApp (simulated): owner replies, recaps and reschedules land there.
+// Customer view: be the customer. Main flow = the owner misses your call, the business
+// messages you on WhatsApp, and you keep chatting (all simulated, no real phone or WhatsApp).
 import { useCallback, useEffect, useState } from "react";
 import { CallPanel, type CallMsg } from "@/components/CallPanel";
-import { Rise, RiverLine, Sim, TopBar, useOperator } from "./operator/ui";
+import { WhatsAppPhone } from "@/components/WhatsAppPhone";
+import { Btn, Rise, RiverLine, Sim, TopBar, post, useOperator } from "./operator/ui";
 
-type Wa = { id: string; text: string; status: string; customerId: string; createdAt?: string };
+type Missed = { id: string; phone: string; at: string };
+const FIRST_NUMBER = "0000000001"; // obviously made-up demo number
 
 export default function Home() {
   const [op, ops, choose] = useOperator();
-  const [customerId, setCustomerId] = useState("demo-customer-1");
-  const [mode, setMode] = useState<"call" | "chat">("call");
-  const [messages, setMessages] = useState<CallMsg[]>([]);
-  const [whatsapp, setWhatsapp] = useState<Wa[]>([]);
-  const [input, setInput] = useState("");
+  const [mode, setMode] = useState<"whatsapp" | "call">("whatsapp");
+  const [phone, setPhone] = useState(FIRST_NUMBER);
+  const [missed, setMissed] = useState<Missed[]>([]);
   const [busy, setBusy] = useState(false);
-  const [callKey, setCallKey] = useState(0);
-  const opName = ops.find((o) => o.id === op)?.name ?? "the operator";
+  const [err, setErr] = useState<string | null>(null);
+  const opName = ops.find((o) => o.id === op)?.name ?? "the business";
 
-  const loadWa = useCallback(() => {
+  useEffect(() => {
+    const u = new URLSearchParams(window.location.search).get("phone");
+    if (u) setPhone(u); // eslint-disable-line react-hooks/set-state-in-effect -- read once from the URL
+  }, []);
+
+  const loadMissed = useCallback(() => {
     if (!op) return;
     fetch(`/api/dashboard?operatorId=${op}`)
       .then((r) => r.json())
-      .then((d) => setWhatsapp((d.outbox ?? []).filter((m: Wa) => m.customerId === customerId && m.status === "sent")));
-  }, [op, customerId]);
+      .then((d) => setMissed(d.missedCalls ?? []));
+  }, [op]);
   useEffect(() => {
-    loadWa();
-    const t = setInterval(loadWa, 4000);
-    return () => clearInterval(t);
-  }, [loadWa]);
+    loadMissed();
+  }, [loadMissed]);
 
-  const ask = useCallback(
-    async (msgs: CallMsg[], channel: "chat" | "voice"): Promise<CallMsg> => {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          operatorId: op,
-          customerId,
-          channel,
-          // The call's fixed greeting is shown to the caller but isn't part of the model conversation.
-          messages: msgs.filter((m, i) => !(i === 0 && m.role === "assistant")).map(({ role, content }) => ({ role, content })),
-        }),
-      });
-      const data = await res.json();
-      loadWa();
-      if (!data.reply) throw new Error(typeof data.error === "string" ? data.error : "no reply");
-      return { role: "assistant", content: data.reply, sources: data.sources };
-    },
-    [op, customerId, loadWa],
-  );
+  const numbers = [...new Set([phone, ...missed.map((m) => m.phone)])];
+  const clean = phone.replace(/[ -]/g, "");
 
-  async function sendChat() {
-    if (!input.trim() || busy || !op) return;
-    const next: CallMsg[] = [...messages, { role: "user", content: input.trim() }];
-    setMessages(next);
-    setInput("");
+  async function missCall() {
+    setErr(null);
     setBusy(true);
     try {
-      setMessages([...next, await ask(next, "chat")]);
+      await post("/api/operator/action", { operatorId: op, action: "missed_call", phone: clean });
+      setMode("whatsapp");
+      loadMissed();
     } catch (e) {
-      setMessages([...next, { role: "assistant", content: `The desk couldn't answer (${e instanceof Error ? e.message : e}).` }]);
+      setErr(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   }
 
-  const reset = () => {
-    setMessages([]);
-    setCallKey((k) => k + 1);
-  };
+  const askVoice = useCallback(
+    async (msgs: CallMsg[]): Promise<CallMsg> => {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          operatorId: op,
+          customerId: clean,
+          channel: "voice",
+          messages: msgs.map(({ role, content }) => ({ role, content })),
+        }),
+      });
+      const data = await res.json();
+      if (!data.reply) throw new Error(typeof data.error === "string" ? data.error : "no reply");
+      return { role: "assistant", content: data.reply, sources: data.sources };
+    },
+    [op, clean],
+  );
 
   return (
     <>
-      <TopBar
-        op={op}
-        ops={ops}
-        choose={(id) => {
-          choose(id);
-          reset();
-        }}
-        here="customer"
-      />
-      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-8 px-4 py-8 md:grid-cols-[3fr_2fr]">
-        <section className="flex min-h-[70vh] flex-col">
+      <TopBar op={op} ops={ops} choose={choose} here="customer" />
+      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-8 px-4 py-8 lg:grid-cols-[1fr_380px_1fr] lg:items-start">
+        <section className="space-y-5">
           <Rise>
             <h1 className="font-display text-4xl font-bold tracking-tight md:text-5xl">Be the customer</h1>
             <RiverLine className="mt-1" />
           </Rise>
           <Rise i={1}>
-            <p className="mb-4 mt-2 text-silt">
-              Call or message the desk. Everything you say shows up on the owner&apos;s Today screen, like a real enquiry.
+            <p className="text-silt">
+              You call {opName} and nobody picks up. A moment later the business messages you on WhatsApp, and you carry on the conversation there.
             </p>
           </Rise>
-          <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
-            <div role="tablist" aria-label="How to reach the desk" className="inline-flex rounded-full border border-river/15 bg-white p-1 shadow-sm">
-              {(["call", "chat"] as const).map((m) => (
+
+          <Rise i={2} className="surface space-y-3 p-4">
+            <label className="block text-sm">
+              <span className="font-medium">Your phone number</span> <span className="text-silt">(made-up numbers only)</span>
+              <input
+                list="known-numbers"
+                className="mt-1 block w-full rounded-lg border border-river/20 bg-white px-3 py-2 font-display tracking-wide"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
+              <datalist id="known-numbers">
+                {numbers.map((n) => (
+                  <option key={n} value={n} />
+                ))}
+              </datalist>
+            </label>
+            <Btn kind="act" className="w-full py-2.5" disabled={busy || !/^\+?[0-9][0-9 -]{3,18}$/.test(phone.trim())} onClick={missCall}>
+              {busy ? "Calling…" : "Call the business (nobody answers)"}
+            </Btn>
+            <p className="flex items-center gap-2 text-xs text-silt">
+              <Sim /> No real call or WhatsApp message. Same number next time = the business remembers you.
+            </p>
+            {err && <p className="text-sm text-danger">{err}</p>}
+          </Rise>
+
+          <Rise i={3}>
+            <div role="tablist" aria-label="How you reach the business" className="inline-flex rounded-full border border-river/15 bg-white p-1 shadow-sm">
+              {(
+                [
+                  ["whatsapp", "WhatsApp chat"],
+                  ["call", "Voice call (AI answers)"],
+                ] as const
+              ).map(([m, label]) => (
                 <button
                   key={m}
                   role="tab"
                   aria-selected={mode === m}
                   onClick={() => setMode(m)}
-                  className={`press rounded-full px-4 py-1 ${mode === m ? "bg-river text-white shadow" : "text-silt hover:text-river"}`}
+                  className={`press rounded-full px-4 py-1 text-sm ${mode === m ? "bg-river text-white shadow" : "text-silt hover:text-river"}`}
                 >
-                  {m === "call" ? "Call" : "Chat"}
+                  {label}
                 </button>
               ))}
             </div>
-            <label className="flex items-center gap-2">
-              <span className="text-silt">Your name</span>
-              <input
-                className="w-36 rounded-full border border-river/15 bg-white px-3 py-1 shadow-sm"
-                value={customerId}
-                onChange={(e) => {
-                  setCustomerId(e.target.value);
-                  reset();
-                }}
-              />
-            </label>
-            <span className="text-xs text-silt">Same name next time = the desk remembers you.</span>
-          </div>
-
-          {mode === "call" ? (
-            <div className="rise py-2" style={{ "--d": "180ms" } as React.CSSProperties}>
-              <CallPanel key={`${op}-${customerId}-${callKey}`} operatorName={opName} send={(m) => ask(m, "voice")} />
-            </div>
-          ) : (
-            <div className="surface flex min-h-[60vh] flex-1 flex-col px-4">
-              <>
-                <ol className="flex-1 space-y-3 overflow-y-auto py-3" aria-live="polite">
-                  {messages.length === 0 && <li className="text-silt">Ask about a trip, a date, prices or rules, in any language.</li>}
-                  {messages.map((m, i) => (
-                    <li key={i} className={m.role === "user" ? "flex flex-col items-end" : ""}>
-                      <span
-                        className={`enter inline-block max-w-[85%] rounded-2xl px-3.5 py-2 ${m.role === "user" ? "rounded-br-sm bg-river text-white" : "rounded-bl-sm bg-glacier"}`}
-                      >
-                        {m.content}
-                      </span>
-                      {m.sources?.length ? <span className="block text-xs text-silt">Answered from {m.sources.join(", ")}</span> : null}
-                    </li>
-                  ))}
-                  {busy && <li className="text-sm text-silt">Checking…</li>}
-                </ol>
-                <form
-                  className="flex gap-2 border-t border-mist py-3"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    sendChat();
-                  }}
-                >
-                  <input
-                    className="min-w-0 flex-1 rounded-full border border-river/20 px-4 py-2"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder="Type a message"
-                    aria-label="Message"
-                  />
-                  <button className="press rounded-full bg-river px-5 py-2 font-medium text-white disabled:opacity-40" disabled={busy || !input.trim()}>
-                    Send
-                  </button>
-                </form>
-              </>
-            </div>
-          )}
+          </Rise>
         </section>
 
-        <aside className="flex flex-col">
-          <h2 className="mb-2 flex items-center gap-2 font-display text-lg font-semibold">
-            Your WhatsApp <Sim />
-          </h2>
-          <div className="surface flex-1 overflow-hidden bg-[#efe7dd] p-3">
-            {whatsapp.length === 0 ? (
-              <p className="rounded-md bg-white/70 p-2 text-sm text-silt">
-                When the owner answers a question the desk couldn&apos;t, or a trip is rescheduled, the message arrives here.
-              </p>
+        <div className="rise" style={{ "--d": "180ms" } as React.CSSProperties}>
+          {op &&
+            (mode === "whatsapp" ? (
+              <WhatsAppPhone key={`${op}-${clean}`} operatorId={op} operatorName={opName} customerId={clean} />
             ) : (
-              <ul className="space-y-2">
-                {whatsapp.map((m) => (
-                  <li key={m.id} className="enter max-w-[90%] rounded-xl rounded-tl-sm bg-white p-2.5 text-sm shadow-sm">
-                    <span className="block text-xs font-semibold text-rapid">{opName}</span>
-                    {m.text}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+              <CallPanel key={`${op}-${clean}`} operatorName={opName} send={askVoice} />
+            ))}
+        </div>
+
+        <aside className="rise space-y-4 text-sm" style={{ "--d": "260ms" } as React.CSSProperties}>
+          <h2 className="font-display text-xl font-semibold">What happens</h2>
+          <ol className="space-y-3">
+            {[
+              ["Missed call", "Nobody at the business picks up."],
+              ["Instant WhatsApp", "The business messages you straight away, so you don't call a competitor."],
+              ["FAQ first", "Common questions get the owner's approved answer, word for word."],
+              ["AI for the rest", "Other questions are answered only from the listing. It says no when the rules say no."],
+              ["Owner steps in", "Anything the desk doesn't know goes to the owner, whose reply lands in this chat."],
+            ].map(([t, d], i) => (
+              <li key={t} className="flex gap-3">
+                <span className="num grid h-7 w-7 shrink-0 place-items-center rounded-full bg-river text-sm font-bold text-white">{i + 1}</span>
+                <span>
+                  <b>{t}.</b> <span className="text-silt">{d}</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+          <a href={`/operator?op=${op ?? ""}`} className="inline-block text-rapid underline">
+            Watch it on the owner&apos;s Today screen
+          </a>
         </aside>
       </main>
     </>

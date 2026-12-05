@@ -3,6 +3,7 @@ import type { OperatorKB } from "../kb/types";
 import { checkGroup, type Person } from "../rules/eligibility";
 import { checkOffers } from "../rules/offers";
 import * as store from "../store";
+import type { Channel } from "../store";
 
 /**
  * The ONLY way the model learns operator facts. Every tool reads the operator KB or the store.
@@ -138,7 +139,7 @@ export const TOOLS: ToolSpec[] = DEFS.map((t) => ({ name: t.name, description: t
 export interface ToolCtx {
   kb: OperatorKB;
   customerId: string;
-  channel: "chat" | "voice";
+  channel: Channel;
   /** Preview ("Ask the AI" on the listing form): no writes, nothing reaches the dashboard. */
   preview: boolean;
 }
