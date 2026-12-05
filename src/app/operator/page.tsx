@@ -14,6 +14,7 @@ type Data = Awaited<ReturnType<typeof dashboard>> & {
   settings: Settings;
   activities: { id: string; name: string; type: "day_activity" | "multi_day_trip"; last_checked: string | null }[];
   setup: { slots: number; offers: number; policies_filled: number; policies_total: number; faq: number };
+  faqDoc: { key: string; q: string; a: string; source: "listing" | "taught" | "data" }[];
 };
 type Act = (b: Record<string, unknown>) => Promise<void>;
 
@@ -106,6 +107,12 @@ export default function Operator() {
               <b className="num text-river"><CountUp value={c.calls} /></b> {c.calls === 1 ? "call" : "calls"},{" "}
               <b className="num text-river"><CountUp value={c.chats} /></b> {c.chats === 1 ? "chat" : "chats"} and{" "}
               <b className="num text-river"><CountUp value={c.ai_replies} /></b> {c.ai_replies === 1 ? "AI reply" : "AI replies"} so far.
+              {data.desk.faq_answers + data.desk.desk_answers > 0 && (
+                <span>
+                  {" "}
+                  <b className="num text-river">{data.desk.faq_answers + data.desk.desk_answers}</b> answered instantly from the FAQ and menu (no AI).
+                </span>
+              )}
               {c.blocked_replies > 0 && (
                 <span className="text-jacket"> {plural(c.blocked_replies, "reply was", "replies were")} stopped by the safety check.</span>
               )}
@@ -134,6 +141,8 @@ export default function Operator() {
 
         <MissedCalls data={data} op={op} act={act} customerName={customerName} />
 
+        <LeftBehindList data={data} act={act} customerName={customerName} />
+
         <div className="rise grid gap-6 lg:grid-cols-[3fr_2fr]" style={{ "--d": "300ms" } as React.CSSProperties}>
           <Section title="Needs you" aside={nynCount ? plural(nynCount, "item") : undefined}>
             {nynCount === 0 ? (
@@ -146,29 +155,7 @@ export default function Operator() {
             ) : (
               <ul className="space-y-3">
                 {nyn.followUps.map((f) => (
-                  <NeedRow key={f.id}>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Pill tone={f.urgency === "urgent" ? "jacket" : "muted"}>{f.urgency === "urgent" ? "Urgent" : "Call back"}</Pill>
-                      <b>{customerName(f.customerId)}</b>
-                      <span className="text-sm text-silt">{time(f.createdAt)}</span>
-                      {f.kind === "blocked_reply" && <Pill tone="danger">Reply stopped</Pill>}
-                    </div>
-                    <p className="my-1.5">{f.reason}</p>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <select
-                        aria-label="Who follows up"
-                        className="rounded-md border border-river/25 bg-white px-2 py-1 text-sm"
-                        value={f.owner ?? ""}
-                        onChange={(e) => act({ action: "assign_followup", followUpId: f.id, owner: e.target.value || null })}
-                      >
-                        <option value="">Nobody assigned</option>
-                        {data.settings.staff.map((s) => (
-                          <option key={s.name}>{s.name}</option>
-                        ))}
-                      </select>
-                      <Btn onClick={() => act({ action: "close_followup", followUpId: f.id })}>Mark done</Btn>
-                    </div>
-                  </NeedRow>
+                  <Ticket key={f.id} f={f} data={data} customerName={customerName} act={act} />
                 ))}
                 {nyn.questionGroups.map((g) => (
                   <QuestionGroup key={g.questions[0].id} g={g} customerName={customerName} act={act} />
@@ -318,7 +305,9 @@ export default function Operator() {
             <ul className="space-y-2">
               {data.answered.map((q) => (
                 <li key={q.id}>
-                  <Pill tone={q.mode === "teach" ? "rapid" : "muted"}>{q.mode === "teach" ? "Desk learned this" : "One customer"}</Pill>{" "}
+                  <Pill tone={q.mode === "teach" || q.mode === "faq" ? "rapid" : "muted"}>
+                    {q.mode === "faq" ? "Added to FAQ" : q.mode === "teach" ? "Desk learned this" : "One customer"}
+                  </Pill>{" "}
                   “{q.question}”: {q.answer}
                   {q.expiresAt && <span className="text-sm text-silt"> (until {q.expiresAt.slice(0, 10)})</span>}
                 </li>
@@ -326,6 +315,10 @@ export default function Operator() {
             </ul>
           </Section>
         )}
+
+        <TicketHistory data={data} customerName={customerName} />
+
+        <FaqDocument data={data} op={op} />
 
         <Section
           title="What the desk knows"
@@ -676,20 +669,22 @@ function CustomerRow({ cu, data, activityName }: { cu: Customer; data: Data; act
 type Group = Data["needsYouNow"]["questionGroups"][number];
 function QuestionGroup({ g, customerName, act }: { g: Group; customerName: (id: string) => string; act: Act }) {
   const [answer, setAnswer] = useState("");
+  const [question, setQuestion] = useState(g.key);
   const [expires, setExpires] = useState("");
   const q = g.questions[0];
-  const send = (mode: "customer_only" | "teach") =>
+  const send = (mode: "customer_only" | "faq") =>
     act({
       action: "answer_question",
       questionId: q.id,
       answer,
       mode,
-      expiresAt: mode === "teach" && expires ? `${expires}T23:59:59` : null,
+      faqQuestion: mode === "faq" ? question : undefined,
+      expiresAt: mode === "faq" && expires ? `${expires}T23:59:59` : null,
     }).then(() => setAnswer(""));
   return (
     <NeedRow>
       <div className="flex flex-wrap items-center gap-2">
-        <Pill tone="jacket">{g.count > 1 ? `Asked ${g.count} times` : "Desk didn't know"}</Pill>
+        <Pill tone="jacket">{g.count > 1 ? `Asked ${g.count} times: not in your FAQ` : "Not in your FAQ"}</Pill>
         <span className="text-sm text-silt">from {g.customers.map(customerName).join(", ")}</span>
       </div>
       <p className="my-1.5 font-medium">“{g.key}”</p>
@@ -701,20 +696,188 @@ function QuestionGroup({ g, customerName, act }: { g: Group; customerName: (id: 
         value={answer}
         onChange={(e) => setAnswer(e.target.value)}
       />
+      <label className="mt-1.5 block text-xs text-silt">
+        Question as it should read in your FAQ{" "}
+        <input
+          className="mt-0.5 w-full rounded border border-river/25 px-1.5 py-1 text-sm text-river"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+      </label>
       <div className="mt-1.5 flex flex-wrap items-center gap-2">
         <Btn disabled={!answer.trim()} onClick={() => send("customer_only")}>
-          {g.count > 1 ? "Reply to the first customer" : "Reply to this customer"}
+          {g.count > 1 ? "Reply to the first customer only" : "Reply to this customer only"}
         </Btn>
-        <Btn kind="primary" disabled={!answer.trim()} onClick={() => send("teach")}>
-          {g.count > 1 ? `Reply to all ${g.count} and teach the desk` : "Reply and teach the desk"}
+        <Btn kind="primary" disabled={!answer.trim() || !question.trim()} onClick={() => send("faq")}>
+          {g.count > 1 ? `Reply to all ${g.count} and add to FAQ` : "Reply and add to FAQ"}
         </Btn>
         <Sim />
       </div>
       <label className="mt-1.5 block text-xs text-silt">
-        Desk stops using this answer after (optional){" "}
+        Remove from the FAQ after (optional){" "}
         <input type="date" className="rounded border border-river/25 px-1" value={expires} onChange={(e) => setExpires(e.target.value)} />
       </label>
+      <p className="mt-1 text-xs text-silt">Nothing goes into the FAQ without this button. The desk never adds answers on its own.</p>
     </NeedRow>
+  );
+}
+
+type FollowUpRow = Data["needsYouNow"]["followUps"][number];
+const WHO_LABEL: Record<FollowUpRow["kind"], string> = { handover: "Wants a person", callback: "Call back", blocked_reply: "Reply stopped" };
+/** One ticket: who, why, how long they've waited; closing it can send a note to the customer. */
+function Ticket({ f, data, customerName, act }: { f: FollowUpRow; data: Data; customerName: (id: string) => string; act: Act }) {
+  const [note, setNote] = useState("");
+  const t = data.tickets.find((x) => x.id === f.id);
+  return (
+    <NeedRow>
+      <div className="flex flex-wrap items-center gap-2">
+        {t && <Pill tone="river">{t.label}</Pill>}
+        <Pill tone={f.urgency === "urgent" ? "jacket" : f.kind === "blocked_reply" ? "danger" : "muted"}>
+          {f.urgency === "urgent" ? "Urgent" : WHO_LABEL[f.kind]}
+        </Pill>
+        <b>{customerName(f.customerId)}</b>
+        <span className="text-sm text-silt">{time(f.createdAt)}</span>
+        {t?.overdue && <Pill tone="danger">Waiting too long</Pill>}
+      </div>
+      <p className="my-1.5 whitespace-pre-line">{f.reason}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Who follows up"
+          className="rounded-md border border-river/25 bg-white px-2 py-1 text-sm"
+          value={f.owner ?? ""}
+          onChange={(e) => act({ action: "assign_followup", followUpId: f.id, owner: e.target.value || null })}
+        >
+          <option value="">Nobody assigned</option>
+          {data.settings.staff.map((s) => (
+            <option key={s.name}>{s.name}</option>
+          ))}
+        </select>
+        {f.kind === "blocked_reply" ? (
+          <Btn onClick={() => act({ action: "close_followup", followUpId: f.id })}>Mark done</Btn>
+        ) : (
+          <>
+            <input
+              aria-label="Note to the customer"
+              className="min-w-0 flex-1 rounded-md border border-river/25 px-2 py-1 text-sm"
+              placeholder="What you did / told them (sent on WhatsApp, optional)"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+            />
+            <Btn kind="act" onClick={() => act({ action: "resolve_ticket", followUpId: f.id, message: note.trim() || null })}>
+              {note.trim() ? "Send and close" : "Close ticket"}
+            </Btn>
+          </>
+        )}
+      </div>
+    </NeedRow>
+  );
+}
+
+const LEFT_LABEL: Record<Data["leftBehind"][number]["why"], string> = {
+  waiting_for_us: "Waiting for a reply",
+  never_replied: "Called, never replied",
+  ticket_overdue: "Ticket waiting too long",
+  question_waiting: "Question not answered",
+};
+/** Everyone who reached out and has neither an answer nor a person on it. The goal is zero. */
+function LeftBehindList({ data, act, customerName }: { data: Data; act: Act; customerName: (id: string) => string }) {
+  const items = data.leftBehind;
+  const drafted = (cid: string) => data.outbox.some((m) => m.customerId === cid && m.status === "draft");
+  return (
+    <Section title="Nobody left behind" aside={items.length ? plural(items.length, "person", "people") : undefined}>
+      {items.length === 0 ? (
+        <div className="flex items-center gap-3 rounded-xl bg-rapid/10 px-4 py-3">
+          <span className="grid h-8 w-8 place-items-center rounded-full bg-rapid text-white" aria-hidden>
+            ✓
+          </span>
+          <p>Every caller and customer has an answer or a person on it.</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-mist">
+          {items.map((x) => (
+            <li key={`${x.why}-${x.customerId}-${x.since}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+              <Pill tone={x.why === "ticket_overdue" ? "danger" : "jacket"}>{LEFT_LABEL[x.why]}</Pill>
+              <b>{customerName(x.customerId)}</b>
+              <span className="text-sm">{x.detail}</span>
+              <span className="text-sm text-silt">since {time(x.since)}</span>
+              {x.why === "never_replied" && (
+                <span className="ml-auto">
+                  {drafted(x.customerId) ? (
+                    <span className="text-sm text-silt">Draft ready in Needs you</span>
+                  ) : (
+                    <Btn onClick={() => act({ action: "draft_nudge", customerId: x.customerId })}>Draft a follow-up</Btn>
+                  )}
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function TicketHistory({ data, customerName }: { data: Data; customerName: (id: string) => string }) {
+  const done = data.tickets.filter((t) => t.status === "done");
+  if (!data.tickets.length) return null;
+  return (
+    <Section title="Tickets" aside={`${data.desk.tickets_open} open, ${data.desk.tickets_resolved} closed`}>
+      {done.length === 0 ? (
+        <p className="text-silt">No closed tickets yet. Open ones are in Needs you.</p>
+      ) : (
+        <ul className="divide-y divide-mist">
+          {done.map((t) => (
+            <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm">
+              <Pill tone="rapid">{t.label} closed</Pill>
+              <b>{customerName(t.customerId)}</b>
+              <span>{t.reason.split("\n")[0]}</span>
+              {t.resolution && <span className="text-silt">Told them: “{t.resolution}”</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+const FAQ_FROM: Record<Data["faqDoc"][number]["source"], string> = { listing: "Your FAQ", taught: "Taught answer", data: "From your listing" };
+/** The FAQ document: exactly what the desk sends word for word, and how often. */
+function FaqDocument({ data, op }: { data: Data; op: string }) {
+  const hits = (key: string) => data.faqHits.find((h) => h.key === key)?.n ?? 0;
+  const docs = [...data.faqDoc].sort((a, b) => hits(b.key) - hits(a.key));
+  return (
+    <Section
+      title="FAQ document"
+      aside={
+        <a className="underline" href={`/operator/listings?op=${op}`}>
+          Edit in Listings
+        </a>
+      }
+    >
+      <p className="mb-2 text-sm text-silt">
+        The desk sends these answers word for word, without AI. Answers marked “From your listing” quote what you saved in Listings;
+        empty fields have no answer, so those questions come to you. Most-used first.
+      </p>
+      {docs.length === 0 ? (
+        <p className="text-silt">Nothing yet. Fill in Listings, or answer customer questions above and add them to the FAQ.</p>
+      ) : (
+        <details>
+          <summary className="cursor-pointer text-sm font-medium">{plural(docs.length, "answer")}: show all</summary>
+          <ul className="mt-2 divide-y divide-mist">
+            {docs.map((f) => (
+              <li key={f.key + f.q} className="py-2 text-sm">
+                <div className="flex flex-wrap items-center gap-2">
+                  <b>{f.q}</b>
+                  <Pill tone={f.source === "data" ? "muted" : "rapid"}>{FAQ_FROM[f.source]}</Pill>
+                  {hits(f.key) > 0 && <span className="num text-silt">sent {plural(hits(f.key), "time")}</span>}
+                </div>
+                <p className="mt-0.5 whitespace-pre-line">{f.a}</p>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </Section>
   );
 }
 

@@ -15,6 +15,11 @@ One line per decision: date · decision · why · who.
 - 2026-12-05 · CONCEPT operator: first policies, 3 offers and callback promise entered via the listing form (`data/operators/concept-operator.json`) · team's made-up values for testing; name, business details and activities still TODO · Devraj
 - 2026-12-05 · MVP = missed call → instant WhatsApp message → chatbot (FAQ word for word first, AI for the rest, owner replies in the same chat); simulated, no real numbers · mentor's direction; keeps the no-real-phone-numbers rule · Devraj
 - 2026-12-05 · Real prototype path: Android MacroDroid (missed call) + AutoResponder (WhatsApp replies) calling secret-protected webhooks; desk replies only to recent missed callers; owner can take over · works today for free; unofficial WhatsApp automation, so spare SIM, and real numbers need mentor OK · Devraj
+- 2026-12-05 · FAQ document = owner's FAQ + answers quoting listing fields, built in code; empty field → no answer; age/weight/health never canned · a FAQ we wrote ourselves would invent operator facts · Devraj
+- 2026-12-05 · Caller recognised from our own records (holds, past chats); Bucketlistt lookup is a later integration in one function · no access to Bucketlistt's customer data · Devraj
+- 2026-12-05 · "0" / "talk to a person" / refund / complaint → numbered ticket decided in code, one open ticket per customer, owner's closing note goes to the customer · nobody left without a person or an answer, not left to the model · Devraj
+- 2026-12-05 · Unanswered questions grouped by count; owner's "add to FAQ" is the only way an answer enters the FAQ · the bot never learns on its own · Devraj
+- 2026-12-05 · "Nobody left behind" list on Today; follow-ups to silent callers are drafts the owner sends · unasked automated WhatsApp messages risk the number · Devraj
 - _TODO_ · CONCEPT operator name + activities · · Member 4
 - _TODO_ · Voice v1 provider · · Member 3
 - _TODO_ · Prod DB (Supabase?) · · Friend

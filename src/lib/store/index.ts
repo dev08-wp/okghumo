@@ -65,7 +65,8 @@ export interface OpenQuestion {
   customerId: string;
   question: string;
   answer: string | null;
-  mode: "customer_only" | "teach" | null;
+  /** faq = owner added the answer to the FAQ document (kb.faq), which is then the only copy the desk uses. */
+  mode: "customer_only" | "teach" | "faq" | null;
   /** For taught answers: when the AI stops using it. */
   expiresAt: string | null;
   answeredAt: string | null;
@@ -81,6 +82,20 @@ export interface FollowUp {
   owner: string | null;
   status: "open" | "done";
   createdAt: string;
+  /** Ticket number shown to the customer as T-0007 (older follow-ups have none). */
+  number?: number;
+  /** What the owner told the customer when closing it. */
+  resolution?: string | null;
+  resolvedAt?: string | null;
+}
+
+/** How often each FAQ answer was sent, so the owner sees what customers really ask. */
+export interface FaqHit {
+  operatorId: string;
+  key: string;
+  q: string;
+  n: number;
+  lastAt: string;
 }
 /** [SIMULATED] WhatsApp messages. No real numbers, nothing leaves the app. */
 export interface OutboxMessage {
@@ -125,6 +140,8 @@ export interface HookEvent {
 }
 
 interface DB {
+  ticketSeq: number;
+  faqHits: FaqHit[];
   hookEvents: HookEvent[];
   missedCalls: MissedCall[];
   customers: Customer[];
@@ -138,6 +155,8 @@ interface DB {
 
 // ---------- storage (src/lib/storage.ts: Upstash Redis on Vercel, JSON file locally) ----------
 const empty = (): DB => ({
+  ticketSeq: 0,
+  faqHits: [],
   hookEvents: [],
   missedCalls: [],
   customers: [],
@@ -419,7 +438,7 @@ export async function answerQuestion(
   operatorId: string,
   questionId: string,
   answer: string,
-  mode: "customer_only" | "teach",
+  mode: "customer_only" | "teach" | "faq",
   expiresAt: string | null,
 ) {
   if (!answer.trim()) throw new Error("answer is empty");
@@ -427,7 +446,7 @@ export async function answerQuestion(
   const q = db.openQuestions.find((x) => x.id === questionId && x.operatorId === operatorId);
   if (!q) throw new Error("question not found");
   const targets =
-    mode === "teach"
+    mode !== "customer_only"
       ? db.openQuestions.filter((x) => x.operatorId === operatorId && !x.answer && (x.id === q.id || similar(q.question, x.question)))
       : [q];
   for (const t of targets) {
@@ -475,6 +494,9 @@ export async function addFollowUp(
     owner: null,
     status: "open",
     createdAt: iso(),
+    number: ++db.ticketSeq,
+    resolution: null,
+    resolvedAt: null,
   };
   db.followUps.push(f);
   await write(db);
@@ -489,6 +511,94 @@ export async function updateFollowUp(operatorId: string, id: string, patch: { ow
   if (patch.status) f.status = patch.status;
   await write(db);
   return f;
+}
+
+// ---------- tickets: a customer who needs a person always gets a number and an answer ----------
+export const ticketLabel = (n: number | undefined) => (n ? `T-${String(n).padStart(4, "0")}` : "ticket");
+const URGENCY_RANK = { urgent: 0, normal: 1, low: 2 } as const;
+/** An open ticket waiting longer than this shows as overdue on the owner screen. */
+export const TICKET_DUE_MIN = { urgent: 30, normal: 120, low: 24 * 60 } as const;
+
+/**
+ * Opens a ticket for a person to handle, or adds to the customer's ticket that's already open
+ * (one open ticket per customer: no duplicates, nothing lost).
+ */
+export async function openTicket(
+  operatorId: string,
+  customerId: string,
+  kind: "handover" | "callback",
+  reason: string,
+  urgency: FollowUp["urgency"],
+) {
+  const db = await read();
+  const open = db.followUps.find(
+    (f) => f.operatorId === operatorId && f.customerId === customerId && f.status === "open" && (f.kind === "handover" || f.kind === "callback"),
+  );
+  if (open) {
+    if (!open.reason.includes(reason)) open.reason = `${open.reason}\n+ ${reason}`;
+    if (URGENCY_RANK[urgency] < URGENCY_RANK[open.urgency]) open.urgency = urgency;
+    if (!open.number) open.number = ++db.ticketSeq;
+    await write(db);
+    return { ticket: open, isNew: false };
+  }
+  return { ticket: await addFollowUp(operatorId, customerId, kind, reason, urgency), isNew: true };
+}
+
+/** Owner closes a ticket; their note (if any) goes to the customer's WhatsApp. */
+export async function resolveTicket(operatorId: string, id: string, message: string | null) {
+  const db = await read();
+  const f = db.followUps.find((x) => x.id === id && x.operatorId === operatorId);
+  if (!f) throw new Error("ticket not found");
+  const note = message?.trim() || null;
+  f.status = "done";
+  f.resolution = note;
+  f.resolvedAt = iso();
+  if (note)
+    db.outbox.push({
+      id: randomUUID(),
+      operatorId,
+      customerId: f.customerId,
+      text: `Update on your ticket ${ticketLabel(f.number)}: ${note}`,
+      reason: "ticket resolved",
+      status: "sent",
+      createdAt: iso(),
+    });
+  await write(db);
+  return f;
+}
+
+export async function customerTickets(operatorId: string, customerId: string) {
+  return mine((await read()).followUps, operatorId).filter((f) => f.customerId === customerId && f.kind !== "blocked_reply");
+}
+
+// ---------- callers: who is this number? ----------
+/**
+ * What we know about a phone number from OUR records (holds/bookings, past chats).
+ * [CONCEPT] In production this is where Bucketlistt / OkGhumo's booking API would be asked.
+ */
+export async function callerRecord(operatorId: string, customerId: string, now = new Date()) {
+  const db = await read();
+  const customer = db.customers.find((c) => c.operatorId === operatorId && c.id === customerId) ?? null;
+  const holds = db.holds
+    .filter((h) => h.operatorId === operatorId && h.customerId === customerId)
+    .map((h) => ({ ...h, state: holdState(h, now) }));
+  const e = db.enquiries.find((x) => x.operatorId === operatorId && x.customerId === customerId);
+  const chatted = !!e?.turns.some((t) => t.role === "customer");
+  return { customer, holds, chatted };
+}
+
+// ---------- FAQ usage ----------
+export async function countFaqHit(operatorId: string, key: string, q: string) {
+  const db = await read();
+  let h = db.faqHits.find((x) => x.operatorId === operatorId && x.key === key);
+  if (!h) {
+    h = { operatorId, key, q, n: 0, lastAt: iso() };
+    db.faqHits.push(h);
+  }
+  h.n++;
+  h.q = q;
+  h.lastAt = iso();
+  await write(db);
 }
 
 /** [SIMULATED] WhatsApp recap / message to a customer. */
@@ -528,6 +638,66 @@ export function customerStage(c: Customer, holds: Hold[], kb: OperatorKB, now = 
   return "enquiry";
 }
 
+// ---------- nobody left behind ----------
+export interface LeftBehind {
+  customerId: string;
+  why: "waiting_for_us" | "never_replied" | "ticket_overdue" | "question_waiting";
+  detail: string;
+  since: string;
+  ticketId?: string;
+}
+/** A customer's message with no answer for this long is "waiting for us". */
+export const WAITING_MIN = 10;
+/** A missed caller who never wrote back after this long gets a follow-up suggestion. */
+export const NUDGE_AFTER_MIN = 120;
+
+/** Everyone who called or wrote and doesn't have an answer or a person on it yet. Pure. */
+export function leftBehind(
+  db: Pick<DB, "missedCalls" | "enquiries" | "followUps" | "openQuestions" | "outbox">,
+  operatorId: string,
+  now = new Date(),
+): LeftBehind[] {
+  const ago = (min: number) => new Date(now.getTime() - min * 60_000).toISOString();
+  const out: LeftBehind[] = [];
+  const openTicketFor = new Set(
+    mine(db.followUps, operatorId)
+      .filter((f) => f.status === "open" && f.kind !== "blocked_reply")
+      .map((f) => f.customerId),
+  );
+  const sentTo = (cid: string) => mine(db.outbox, operatorId).filter((m) => m.customerId === cid && m.status === "sent");
+
+  for (const e of mine(db.enquiries, operatorId)) {
+    const lastCustomer = e.turns.filter((t) => t.role === "customer").at(-1);
+    if (!lastCustomer) continue;
+    const answered =
+      e.turns.some((t) => t.role === "assistant" && t.at >= lastCustomer.at) || sentTo(e.customerId).some((m) => m.createdAt >= lastCustomer.at);
+    if (!answered && lastCustomer.at <= ago(WAITING_MIN) && !openTicketFor.has(e.customerId))
+      out.push({ customerId: e.customerId, why: "waiting_for_us", detail: `"${lastCustomer.text.slice(0, 120)}"`, since: lastCustomer.at });
+  }
+
+  const latestCall = new Map<string, MissedCall>();
+  for (const m of mine(db.missedCalls, operatorId)) if ((latestCall.get(m.customerId)?.at ?? "") < m.at) latestCall.set(m.customerId, m);
+  for (const m of latestCall.values()) {
+    if (m.at > ago(NUDGE_AFTER_MIN) || m.at < ago(7 * 24 * 60)) continue;
+    const e = db.enquiries.find((x) => x.operatorId === operatorId && x.customerId === m.customerId);
+    const wrote = e?.turns.some((t) => t.role === "customer" && t.at >= m.at);
+    const followedUp = sentTo(m.customerId).some((x) => x.createdAt > m.at);
+    if (!wrote && !followedUp) out.push({ customerId: m.customerId, why: "never_replied", detail: "Missed call; they haven't replied on WhatsApp", since: m.at });
+  }
+
+  for (const f of mine(db.followUps, operatorId)) {
+    if (f.status !== "open" || f.kind === "blocked_reply") continue;
+    if (f.createdAt <= ago(TICKET_DUE_MIN[f.urgency]))
+      out.push({ customerId: f.customerId, why: "ticket_overdue", detail: `${ticketLabel(f.number)}: ${f.reason.split("\n")[0].slice(0, 120)}`, since: f.createdAt, ticketId: f.id });
+  }
+
+  for (const q of mine(db.openQuestions, operatorId))
+    if (!q.answer && q.createdAt <= ago(NUDGE_AFTER_MIN))
+      out.push({ customerId: q.customerId, why: "question_waiting", detail: `"${q.question.slice(0, 120)}"`, since: q.createdAt });
+
+  return out.sort((a, b) => a.since.localeCompare(b.since));
+}
+
 /** Everything the owner screen needs for one operator. */
 export async function dashboard(kb: OperatorKB) {
   const operatorId = kb.operator.id;
@@ -554,7 +724,11 @@ export async function dashboard(kb: OperatorKB) {
       chats: enquiries.filter((e) => e.channel === "chat").length,
       missed_calls: missed.length,
       whatsapp: enquiries.filter(turnsOn("whatsapp")).length,
-      ai_replies: enquiries.reduce((n, e) => n + e.turns.filter((t) => t.role === "assistant").length, 0),
+      // Only replies the AI wrote: not the missed-call message, FAQ answers or desk menu / ticket replies.
+      ai_replies: enquiries.reduce(
+        (n, e) => n + e.turns.filter((t) => t.role === "assistant" && !t.sources?.some((x) => x === "Missed-call message" || x.startsWith("FAQ") || x.startsWith("Desk"))).length,
+        0,
+      ),
       blocked_replies: followUps.filter((f) => f.kind === "blocked_reply").length,
     },
     funnel,
@@ -573,6 +747,27 @@ export async function dashboard(kb: OperatorKB) {
         stage: customers.find((c) => c.id === m.customerId)?.stage ?? "enquiry",
       };
     }),
+    desk: (() => {
+      const replies = enquiries.flatMap((e) => e.turns.filter((t) => t.role === "assistant"));
+      const tickets = followUps.filter((f) => f.kind !== "blocked_reply");
+      return {
+        faq_answers: replies.filter((t) => t.sources?.some((x) => x.startsWith("FAQ"))).length,
+        desk_answers: replies.filter((t) => t.sources?.some((x) => x.startsWith("Desk"))).length,
+        ai_answers: replies.filter((t) => !t.sources?.some((x) => x.startsWith("FAQ") || x.startsWith("Desk") || x === "Missed-call message")).length,
+        tickets_open: tickets.filter((f) => f.status === "open").length,
+        tickets_resolved: tickets.filter((f) => f.status === "done").length,
+      };
+    })(),
+    tickets: followUps
+      .filter((f) => f.kind !== "blocked_reply")
+      .map((f) => ({
+        ...f,
+        label: ticketLabel(f.number),
+        overdue: f.status === "open" && new Date(f.createdAt).getTime() + TICKET_DUE_MIN[f.urgency] * 60_000 <= now.getTime(),
+      }))
+      .sort((a, b) => (a.status === b.status ? b.createdAt.localeCompare(a.createdAt) : a.status === "open" ? -1 : 1)),
+    leftBehind: leftBehind(db, operatorId, now),
+    faqHits: mine(db.faqHits, operatorId).sort((a, b) => b.n - a.n),
     needsYouNow: {
       followUps: followUps.filter((f) => f.status === "open").sort((a, b) => urgency[a.urgency] - urgency[b.urgency]),
       questionGroups: groups,
@@ -593,11 +788,23 @@ export async function dashboard(kb: OperatorKB) {
 export const defaultMissedCallMessage = (business: string) =>
   `Namaste! Sorry we missed your call. This is ${business} on WhatsApp. How can we help you?`;
 
+/** The owner's own first line (settings.missed_call_message) or the default one. */
+export function openingLine(kb: OperatorKB) {
+  const custom = kb.settings.missed_call_message?.trim();
+  return custom ? custom.replaceAll("{business}", kb.operator.name) : defaultMissedCallMessage(kb.operator.name);
+}
+
 /** A real caller who misses you twice in a few minutes gets one WhatsApp message, not two. */
 const REPEAT_WINDOW_MIN = 30;
 
 /** Logs a missed call and writes the first WhatsApp message to the caller. */
-export async function logMissedCall(kb: OperatorKB, phone: string, source: "phone" | "simulated" = "simulated") {
+export async function logMissedCall(
+  kb: OperatorKB,
+  phone: string,
+  source: "phone" | "simulated" = "simulated",
+  /** Writes the first message for this caller (src/lib/ai/caller.ts: booking / returning / new). */
+  compose?: (kb: OperatorKB, customerId: string) => Promise<string>,
+) {
   const operatorId = kb.operator.id;
   const customerId = phone;
   if (source === "phone") {
@@ -605,9 +812,9 @@ export async function logMissedCall(kb: OperatorKB, phone: string, source: "phon
     const recent = (await read()).missedCalls.find((m) => m.operatorId === operatorId && m.customerId === customerId && m.at >= since);
     if (recent) return { call: recent, text: null as string | null, repeat: true };
   }
+  // Compose BEFORE creating the customer, so a first-time caller is still seen as new.
+  const text = compose ? await compose(kb, customerId) : openingLine(kb);
   await getOrCreateCustomer(operatorId, customerId);
-  const custom = kb.settings.missed_call_message?.trim();
-  const text = custom ? custom.replaceAll("{business}", kb.operator.name) : defaultMissedCallMessage(kb.operator.name);
   const at = iso();
   const db = await read();
   const call: MissedCall = { id: randomUUID(), operatorId, customerId, phone, at, source };
@@ -636,8 +843,8 @@ export async function setBotPaused(operatorId: string, customerId: string, pause
 export type ThreadItem = {
   at: string;
   from: "customer" | "business";
-  /** auto = missed-call message, faq = approved answer, ai = AI desk, owner = owner's own reply */
-  kind: "customer" | "auto" | "faq" | "ai" | "owner";
+  /** auto = missed-call message, desk = menu / ticket reply (code, no AI), faq = approved answer, ai = AI desk, owner = owner's own reply */
+  kind: "customer" | "auto" | "desk" | "faq" | "ai" | "owner";
   text: string;
   sources?: string[];
 };
@@ -656,9 +863,11 @@ export async function whatsappThread(operatorId: string, customerId: string): Pr
           ? "customer"
           : t.sources?.includes("Missed-call message")
             ? "auto"
-            : t.sources?.some((s) => s.startsWith("FAQ"))
-              ? "faq"
-              : "ai",
+            : t.sources?.some((s) => s.startsWith("Desk"))
+              ? "desk"
+              : t.sources?.some((s) => s.startsWith("FAQ"))
+                ? "faq"
+                : "ai",
       text: t.text,
       sources: t.sources,
     }));

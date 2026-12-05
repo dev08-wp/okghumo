@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type Item = {
   at: string;
   from: "customer" | "business";
-  kind: "customer" | "auto" | "faq" | "ai" | "owner";
+  kind: "customer" | "auto" | "desk" | "faq" | "ai" | "owner";
   text: string;
   sources?: string[];
 };
@@ -16,7 +16,8 @@ type Item = {
 const TAG: Record<Item["kind"], string> = {
   customer: "",
   auto: "Sent automatically after the missed call",
-  faq: "Owner's approved FAQ answer",
+  desk: "Desk menu / ticket (no AI)",
+  faq: "FAQ answer, word for word (no AI)",
   ai: "AI desk",
   owner: "Owner",
 };

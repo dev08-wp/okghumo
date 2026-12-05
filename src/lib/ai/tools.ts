@@ -3,6 +3,7 @@ import type { OperatorKB } from "../kb/types";
 import { checkGroup, type Person } from "../rules/eligibility";
 import { checkOffers } from "../rules/offers";
 import * as store from "../store";
+import { deskFaqs } from "./faq-from-listing";
 import type { Channel } from "../store";
 
 /**
@@ -264,12 +265,12 @@ export async function runTool(name: string, input: Input, ctx: ToolCtx): Promise
     case "search_faq": {
       const words = String(input.query).toLowerCase().split(/\W+/).filter((w) => w.length > 2);
       const today = new Date().toISOString().slice(0, 10);
-      const all = [
-        ...kb.faq.filter((f) => !f.expires_at || f.expires_at >= today),
-        ...(await store.taughtAnswers(opId)).map((q) => ({ q: q.question, a: q.answer!, approved_by: "owner" })),
-      ];
-      const hits = all.filter((f) => words.some((w) => f.q.toLowerCase().includes(w)));
-      return { results: hits.slice(0, 5), _note: hits.length ? undefined : "No approved answer. Log an open question." };
+      const all = await deskFaqs(kb, today);
+      const hits = all.filter((f) => words.some((w) => [f.q, ...(f.also ?? [])].some((p) => p.toLowerCase().includes(w))));
+      return {
+        results: hits.slice(0, 5).map((f) => ({ q: f.q, a: f.a, from: f.source === "data" ? "owner's listing" : "owner-approved FAQ" })),
+        _note: hits.length ? undefined : "No approved answer. Log an open question.",
+      };
     }
 
     case "update_customer_memory": {
@@ -286,23 +287,27 @@ export async function runTool(name: string, input: Input, ctx: ToolCtx): Promise
 
     case "request_human": {
       const summary = String(input.summary);
-      if (!preview) {
-        // [SIMULATED] warm transfer: staff are busy in the demo, so it becomes a callback task
-        // with the full summary + a WhatsApp recap to the customer. Never silence.
-        await store.addFollowUp(opId, customerId, ctx.channel === "voice" ? "callback" : "handover", summary, input.urgency as "low" | "normal" | "urgent");
+      const urgency = (["low", "normal", "urgent"].includes(String(input.urgency)) ? input.urgency : "normal") as "low" | "normal" | "urgent";
+      if (preview) return { logged: true, preview: true, ticket: "T-PREVIEW", callback_promise: kb.settings.callback_promise };
+      // [SIMULATED] warm transfer: staff are busy in the demo, so it becomes a ticket (callback task)
+      // with the full summary + a WhatsApp recap to the customer. Never silence.
+      const { ticket, isNew } = await store.openTicket(opId, customerId, ctx.channel === "voice" ? "callback" : "handover", summary, urgency);
+      const label = store.ticketLabel(ticket.number);
+      if (isNew)
         await store.addOutbox(
           opId,
           customerId,
-          `Thanks for contacting ${kb.operator.name}. We've noted: "${summary}". A person from our team will get back to you${kb.settings.callback_promise ? ` ${kb.settings.callback_promise}` : ""}.`,
+          `Thanks for contacting ${kb.operator.name}. We've noted: "${summary}". Your ticket number is ${label}. A person from our team will get back to you${kb.settings.callback_promise ? `: ${kb.settings.callback_promise.trim()}` : ""}.`,
           "handover recap",
           "sent",
         );
-      }
       return {
         logged: true,
-        transfer: "staff unavailable [SIMULATED], callback task created, WhatsApp recap sent",
+        ticket: label,
+        already_open: !isNew,
+        transfer: "staff unavailable [SIMULATED], ticket created, WhatsApp recap sent",
         callback_promise: kb.settings.callback_promise,
-        tell_customer: "A person from the team will contact them. Only promise a time if callback_promise is not null.",
+        tell_customer: `Give them ticket number ${label}. A person from the team will contact them. Only promise a time if callback_promise is not null.`,
       };
     }
 
@@ -333,6 +338,8 @@ export function sourceLabel(name: string, input: Input, kb: OperatorKB): string 
       return `Policy › ${String(input.topic)}`;
     case "search_faq":
       return "Approved answers";
+    case "request_human":
+      return "Ticket raised";
     default:
       return null;
   }
