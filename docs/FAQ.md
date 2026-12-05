@@ -9,7 +9,7 @@ Personal questions (ages, weights, health, "my son…", numbers) never get a can
 ### What trips and activities do you offer?
 _From the listing_ · also matches: "which trips do you have", "what activities", "trips list", "kaun kaun se trip", "tour packages", "what packages"
 
-> We offer: punetokashmir.
+> We offer: Pune to Kashmir.
 
 ### What is the price?
 _From the listing_ · also matches: "price", "cost", "rate", "charges", "fees", "price kya hai", "trip cost", "package price", "kitna paisa"
@@ -24,7 +24,7 @@ _From the listing_ · also matches: "duration", "how many days", "kitne din", "h
 ### What is the route?
 _From the listing_ · also matches: "route", "where does the trip go", "kahan se kahan", "start and end"
 
-> pune to kashmir
+> Pune to Kashmir
 
 ### What is included?
 _From the listing_ · also matches: "inclusions", "what is included", "what's included", "kya kya included", "includes", "package includes", "food and stay included"
@@ -44,27 +44,27 @@ _From the listing_ · also matches: "documents", "which documents", "id proof", 
 ### What is the cancellation policy?
 _From the listing_ · also matches: "cancellation policy", "cancel policy", "cancel kar sakte", "cancellation rules"
 
-> Cancellation policy: Cancellation allowed for 24 hourse before the trip
+> Cancellation policy: Cancellation allowed up to 24 hours before the trip.
 
 ### What is the refund policy?
 _From the listing_ · also matches: "refund policy", "refund rules"
 
-> Refund policy: no refund
+> Refund policy: No refund.
 
 ### How do I pay?
 _From the listing_ · also matches: "payment", "advance payment", "how to pay", "payment kaise", "booking amount", "deposit", "advance kitna"
 
-> Payment: 30% advance payment non refundable
+> Payment: 30% advance payment, non-refundable.
 
 ### Where is the meeting point?
 _From the listing_ · also matches: "meeting point", "pickup point", "where do we meet", "kahan milna", "starting point", "pickup location"
 
-> Meeting point: at pune station
+> Meeting point: At Pune station.
 
 ### What should I bring?
 _From the listing_ · also matches: "what to bring", "what to carry", "packing list", "kya lana", "kya leke aana", "things to carry"
 
-> What to bring: detail will be shred on whatasapp group
+> What to bring: Details will be shared on the WhatsApp group.
 
 ### What about the weather?
 _From the listing_ · also matches: "weather", "weather policy", "mausam", "rain policy"
@@ -84,15 +84,15 @@ _From the listing_ · also matches: "languages", "speak hindi", "hindi mein baat
 ### Where are you located?
 _From the listing_ · also matches: "location", "where are you", "address", "office location", "kahan ho"
 
-> We are based in pune.
+> We are based in Pune.
 
 ### Do you have any offers?
 _From the listing_ · also matches: "offers", "discount", "any discount", "deals", "offer chal raha", "coupon"
 
 > Current offers:
-> • 100 off for couples, zero cost for childern under 5, (trips from 2026-12-18 to 2026-12-25)
-> • 50% off for diable people
-> • buy 2 get 1 free
+> • 100 off for couples, zero cost for children under 5 (trips from 2026-12-18 to 2026-12-25)
+> • 50% off for disabled people
+> • Buy 2 get 1 free
 > The team confirms which offer applies to your booking.
 
 ## CONCEPT trip operator (name TBD by team) (`concept-trip-operator`)

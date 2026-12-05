@@ -15,7 +15,7 @@ Generated 2026-12-05 by `npm run phone-rules` for **CONCEPT activity operator (n
 4. **Action:** **Open Website / URL**, and paste this as the address (it already contains the welcome text):
 
 ```text
-https://wa.me/{call_number}?text=Namaste!%20Sorry%20we%20missed%20your%20call.%20This%20is%20CONCEPT%20activity%20operator%20(name%20TBD%20by%20team)%20on%20WhatsApp.%20How%20can%20we%20help%20you%3F%0ATrips%3A%20punetokashmir.%0AJust%20type%20your%20question%2C%20e.g.%20price%2C%20what's%20included%2C%20duration%2C%20cancellation.%0AReply%200%20any%20time%20to%20talk%20to%20a%20person
+https://wa.me/{call_number}?text=Namaste!%20Sorry%20we%20missed%20your%20call.%20This%20is%20CONCEPT%20activity%20operator%20(name%20TBD%20by%20team)%20on%20WhatsApp.%20How%20can%20we%20help%20you%3F%0ATrips%3A%20Pune%20to%20Kashmir.%0AJust%20type%20your%20question%2C%20e.g.%20price%2C%20what's%20included%2C%20duration%2C%20cancellation.%0AReply%200%20any%20time%20to%20talk%20to%20a%20person
 ```
 
    If MacroDroid shows `{call_number}` differently on your phone, pick it from the **[...]** magic-text button instead of typing it.
@@ -27,7 +27,7 @@ The welcome the customer gets:
 
 ```text
 Namaste! Sorry we missed your call. This is CONCEPT activity operator (name TBD by team) on WhatsApp. How can we help you?
-Trips: punetokashmir.
+Trips: Pune to Kashmir.
 Just type your question, e.g. price, what's included, duration, cancellation.
 Reply 0 any time to talk to a person
 ```
@@ -74,7 +74,7 @@ what trips and activities do you offer//which trips do you have//what activities
 ```
 Reply:
 ```text
-We offer: punetokashmir.
+We offer: Pune to Kashmir.
 ```
 
 ### Rule 4: What is the price?
@@ -104,7 +104,7 @@ what is the route//route//where does the trip go//kahan se kahan//start and end
 ```
 Reply:
 ```text
-pune to kashmir
+Pune to Kashmir
 ```
 
 ### Rule 7: What is included?
@@ -144,7 +144,7 @@ what is the cancellation policy//cancellation policy//cancel policy//cancel kar 
 ```
 Reply:
 ```text
-Cancellation policy: Cancellation allowed for 24 hourse before the trip
+Cancellation policy: Cancellation allowed up to 24 hours before the trip.
 ```
 
 ### Rule 11: What is the refund policy?
@@ -154,7 +154,7 @@ what is the refund policy//refund policy//refund rules
 ```
 Reply:
 ```text
-Refund policy: no refund
+Refund policy: No refund.
 ```
 
 ### Rule 12: How do I pay?
@@ -164,7 +164,7 @@ how do i pay//payment//advance payment//how to pay//payment kaise//booking amoun
 ```
 Reply:
 ```text
-Payment: 30% advance payment non refundable
+Payment: 30% advance payment, non-refundable.
 ```
 
 ### Rule 13: Where is the meeting point?
@@ -174,7 +174,7 @@ where is the meeting point//meeting point//pickup point//where do we meet//kahan
 ```
 Reply:
 ```text
-Meeting point: at pune station
+Meeting point: At Pune station.
 ```
 
 ### Rule 14: What should I bring?
@@ -184,7 +184,7 @@ what should i bring//what to bring//what to carry//packing list//kya lana//kya l
 ```
 Reply:
 ```text
-What to bring: detail will be shred on whatasapp group
+What to bring: Details will be shared on the WhatsApp group.
 ```
 
 ### Rule 15: What about the weather?
@@ -224,7 +224,7 @@ where are you located//location//where are you//address//office location//kahan 
 ```
 Reply:
 ```text
-We are based in pune.
+We are based in Pune.
 ```
 
 ### Rule 19: Do you have any offers?
@@ -235,9 +235,9 @@ do you have any offers//offers//discount//any discount//deals//offer chal raha//
 Reply:
 ```text
 Current offers:
-• 100 off for couples, zero cost for childern under 5, (trips from 2026-12-18 to 2026-12-25)
-• 50% off for diable people
-• buy 2 get 1 free
+• 100 off for couples, zero cost for children under 5 (trips from 2026-12-18 to 2026-12-25)
+• 50% off for disabled people
+• Buy 2 get 1 free
 The team confirms which offer applies to your booking.
 ```
 

@@ -20,6 +20,7 @@ One line per decision: date · decision · why · who.
 - 2026-12-05 · "0" / "talk to a person" / refund / complaint → numbered ticket decided in code, one open ticket per customer, owner's closing note goes to the customer · nobody left without a person or an answer, not left to the model · Devraj
 - 2026-12-05 · Unanswered questions grouped by count; owner's "add to FAQ" is the only way an answer enters the FAQ · the bot never learns on its own · Devraj
 - 2026-12-05 · "Nobody left behind" list on Today; follow-ups to silent callers are drafts the owner sends · unasked automated WhatsApp messages risk the number · Devraj
+- 2026-12-05 · CONCEPT operator listing: spelling and capitals fixed (no facts changed), trip shown as "Pune to Kashmir" (id unchanged) · public demo website shows this text word for word · Devraj
 - _TODO_ · CONCEPT operator name + activities · · Member 4
 - _TODO_ · Voice v1 provider · · Member 3
 - _TODO_ · Prod DB (Supabase?) · · Friend
