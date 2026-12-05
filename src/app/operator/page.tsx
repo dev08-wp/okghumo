@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { dashboard, Stage } from "@/lib/store";
 import type { Settings } from "./types";
+import { waLink } from "@/lib/phone";
 import { Btn, CountUp, LiveDot, PageSkeleton, Pill, Rise, RiverLine, SeatDots, Section, Sim, TopBar, post, slotTime, time, useOperator } from "./ui";
 
 type Data = Awaited<ReturnType<typeof dashboard>> & {
@@ -452,7 +453,14 @@ function MissedCalls({ data, op, act, customerName }: { data: Data; op: string; 
       ) : (
         <ul className="divide-y divide-mist">
           {data.missedCalls.map((m) => (
-            <MissedRow key={m.id} m={m} op={op} act={act} name={customerName(m.customerId)} />
+            <MissedRow
+              key={m.id}
+              m={m}
+              op={op}
+              act={act}
+              name={customerName(m.customerId)}
+              ownerMsgs={data.outbox.filter((x) => x.customerId === m.customerId && x.status === "sent")}
+            />
           ))}
         </ul>
       )}
@@ -460,14 +468,29 @@ function MissedCalls({ data, op, act, customerName }: { data: Data; op: string; 
   );
 }
 
-function MissedRow({ m, op, act, name }: { m: Data["missedCalls"][number]; op: string; act: Act; name: string }) {
+function MissedRow({
+  m,
+  op,
+  act,
+  name,
+  ownerMsgs,
+}: {
+  m: Data["missedCalls"][number];
+  op: string;
+  act: Act;
+  name: string;
+  ownerMsgs: Data["outbox"];
+}) {
   const [reply, setReply] = useState("");
   const stage = MISSED_STAGE[m.stage];
+  const real = m.source === "phone";
   return (
     <li className="enter py-2.5">
       <details className="group">
         <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="num font-semibold">{m.phone}</span>
+          <span className="num font-semibold">{real ? `+${m.phone}` : m.phone}</span>
+          {real ? <Pill tone="jacket">Real call</Pill> : <Sim />}
+          {m.botPaused && <Pill tone="muted">You&apos;re replying</Pill>}
           {name !== m.customerId && <span>{name}</span>}
           <span className="text-sm text-silt">{time(m.at)}</span>
           {stage ? (
@@ -480,12 +503,37 @@ function MissedRow({ m, op, act, name }: { m: Data["missedCalls"][number]; op: s
           {m.lastMessage && <span className="min-w-0 flex-1 truncate text-sm text-silt">“{m.lastMessage}”</span>}
           <span className="ml-auto text-sm text-silt group-open:hidden">Reply</span>
         </summary>
+        {real && ownerMsgs.length > 0 && (
+          <ul className="mt-2 space-y-1 text-sm">
+            {ownerMsgs.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center gap-2">
+                <span className="text-silt">Your reply:</span> {x.text}
+                <a className="text-rapid underline" href={waLink(m.customerId, x.text)} target="_blank" rel="noreferrer">
+                  Send from your WhatsApp
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+          <Btn onClick={() => act({ action: "pause_bot", customerId: m.customerId, paused: !m.botPaused })}>
+            {m.botPaused ? "Let the desk reply again" : "I'll reply myself (stop the desk)"}
+          </Btn>
+          {real && (
+            <a className="text-rapid underline" href={waLink(m.customerId)} target="_blank" rel="noreferrer">
+              Open chat in WhatsApp
+            </a>
+          )}
+        </div>
         <form
           className="mt-2 flex flex-wrap gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!reply.trim()) return;
-            act({ action: "send_whatsapp", customerId: m.customerId, text: reply.trim() }).then(() => setReply(""));
+            const text = reply.trim();
+            if (!text) return;
+            // Real customers: WhatsApp opens on this device with the text typed in; you press send.
+            if (real) window.open(waLink(m.customerId, text), "_blank", "noopener");
+            act({ action: "send_whatsapp", customerId: m.customerId, text }).then(() => setReply(""));
           }}
         >
           <input
@@ -496,11 +544,13 @@ function MissedRow({ m, op, act, name }: { m: Data["missedCalls"][number]; op: s
             onChange={(e) => setReply(e.target.value)}
           />
           <Btn kind="act" type="submit" disabled={!reply.trim()}>
-            Send
+            {real ? "Send from your WhatsApp" : "Send"}
           </Btn>
-          <a className="self-center text-sm text-rapid underline" href={`/?op=${op}&phone=${encodeURIComponent(m.phone)}`}>
-            See their chat
-          </a>
+          {!real && (
+            <a className="self-center text-sm text-rapid underline" href={`/?op=${op}&phone=${encodeURIComponent(m.phone)}`}>
+              See their chat
+            </a>
+          )}
         </form>
       </details>
     </li>

@@ -22,5 +22,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // /api/hooks/* are called by the owner's phone and check HOOK_SECRET themselves.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/hooks/).*)"],
 };

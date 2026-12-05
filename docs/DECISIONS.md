@@ -14,6 +14,7 @@ One line per decision: date · decision · why · who.
 - 2026-12-05 · Conflict check at listing save · real Bucketlistt listing has age 12 vs 14 on the same page (RESEARCH.md) · team
 - 2026-12-05 · CONCEPT operator: first policies, 3 offers and callback promise entered via the listing form (`data/operators/concept-operator.json`) · team's made-up values for testing; name, business details and activities still TODO · Devraj
 - 2026-12-05 · MVP = missed call → instant WhatsApp message → chatbot (FAQ word for word first, AI for the rest, owner replies in the same chat); simulated, no real numbers · mentor's direction; keeps the no-real-phone-numbers rule · Devraj
+- 2026-12-05 · Real prototype path: Android MacroDroid (missed call) + AutoResponder (WhatsApp replies) calling secret-protected webhooks; desk replies only to recent missed callers; owner can take over · works today for free; unofficial WhatsApp automation, so spare SIM, and real numbers need mentor OK · Devraj
 - _TODO_ · CONCEPT operator name + activities · · Member 4
 - _TODO_ · Voice v1 provider · · Member 3
 - _TODO_ · Prod DB (Supabase?) · · Friend

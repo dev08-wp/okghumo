@@ -100,3 +100,15 @@ test("missed call → WhatsApp message goes out at once and the chat thread incl
   assert.equal(d.counts.missed_calls, 1);
   assert.equal(d.missedCalls[0].replied, true);
 });
+
+test("real missed call: one message per 30 minutes, desk replies only to recent callers, owner can take over", async () => {
+  const first = await store.logMissedCall(K, "910000000002", "phone");
+  assert.ok(first.text);
+  const again = await store.logMissedCall(K, "910000000002", "phone");
+  assert.equal(again.text, null);
+  assert.equal(again.repeat, true);
+  assert.ok(await store.activeMissedCall(OP, "910000000002"));
+  assert.equal(await store.activeMissedCall(OP, "910000000099"), null); // never called: no auto-reply
+  await store.setBotPaused(OP, "910000000002", true);
+  assert.equal((await store.activeMissedCall(OP, "910000000002"))?.botPaused, true);
+});

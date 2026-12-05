@@ -108,6 +108,10 @@ export interface MissedCall {
   customerId: string;
   phone: string;
   at: string;
+  /** "phone" = reported by the owner's Android phone (real); "simulated" = demo button. */
+  source?: "phone" | "simulated";
+  /** Owner took over this chat: the desk stops auto-replying. */
+  botPaused?: boolean;
 }
 
 interface DB {
@@ -572,20 +576,44 @@ export async function dashboard(kb: OperatorKB) {
 export const defaultMissedCallMessage = (business: string) =>
   `Namaste! Sorry we missed your call. This is ${business} on WhatsApp. How can we help you?`;
 
-/** Logs a missed call and sends the first WhatsApp message to the caller at once. */
-export async function logMissedCall(kb: OperatorKB, phone: string) {
+/** A real caller who misses you twice in a few minutes gets one WhatsApp message, not two. */
+const REPEAT_WINDOW_MIN = 30;
+
+/** Logs a missed call and writes the first WhatsApp message to the caller. */
+export async function logMissedCall(kb: OperatorKB, phone: string, source: "phone" | "simulated" = "simulated") {
   const operatorId = kb.operator.id;
   const customerId = phone;
+  if (source === "phone") {
+    const since = new Date(Date.now() - REPEAT_WINDOW_MIN * 60_000).toISOString();
+    const recent = (await read()).missedCalls.find((m) => m.operatorId === operatorId && m.customerId === customerId && m.at >= since);
+    if (recent) return { call: recent, text: null as string | null, repeat: true };
+  }
   await getOrCreateCustomer(operatorId, customerId);
   const custom = kb.settings.missed_call_message?.trim();
   const text = custom ? custom.replaceAll("{business}", kb.operator.name) : defaultMissedCallMessage(kb.operator.name);
   const at = iso();
   const db = await read();
-  const call: MissedCall = { id: randomUUID(), operatorId, customerId, phone, at };
+  const call: MissedCall = { id: randomUUID(), operatorId, customerId, phone, at, source };
   db.missedCalls.push(call);
   await write(db);
   await appendTurns(operatorId, customerId, "whatsapp", [{ at, role: "assistant", text, sources: ["Missed-call message"] }]);
-  return { call, text };
+  return { call, text: text as string | null, repeat: false };
+}
+
+/** The desk only auto-replies on WhatsApp to people whose call was missed recently (never to friends or family). */
+export async function activeMissedCall(operatorId: string, customerId: string, days = 7) {
+  const since = new Date(Date.now() - days * 86_400_000).toISOString();
+  const calls = (await read()).missedCalls
+    .filter((m) => m.operatorId === operatorId && m.customerId === customerId && m.at >= since)
+    .sort((a, b) => b.at.localeCompare(a.at));
+  return calls[0] ?? null;
+}
+
+export async function setBotPaused(operatorId: string, customerId: string, paused: boolean) {
+  const db = await read();
+  for (const m of db.missedCalls) if (m.operatorId === operatorId && m.customerId === customerId) m.botPaused = paused;
+  await write(db);
+  return { ok: true, paused };
 }
 
 export type ThreadItem = {
