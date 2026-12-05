@@ -6,6 +6,12 @@ One line per decision: date · decision · why · who.
 - 2026-12-05 · Facts only via tools; `null` = unknown · trust is the judging bar · Devraj
 - 2026-12-05 · Eligibility decided by code, not the model · a wrong "yes" on safety can't be left to the model · Devraj
 - 2026-12-05 · AI holds seats, owner confirms · AI never promises · team
+- 2026-12-05 · Product = module inside OkGhumo (web + app), not a desktop install · OkGhumo is already cloud + Android/iOS; owner is on the move · team
+- 2026-12-05 · Main demo = day-activity operator; multi-day trip = 2nd operator · OkGhumo's clients are Rishikesh day-activity operators; brief is a rafting Saturday · team
+- 2026-12-05 · Holds expire unless paid · unpaid holds would block real customers · team
+- 2026-12-05 · AI answers after N rings / off-hours; warm transfer; failed transfer → callback task + WhatsApp recap · owners want staff first; caller never left hanging · team
+- 2026-12-05 · Owner reply has two modes: this customer only / teach the AI (with optional expiry); AI never self-learns · stops one-off or temporary answers becoming permanent truth · team
+- 2026-12-05 · Conflict check at listing save · real Bucketlistt listing has age 12 vs 14 on the same page (RESEARCH.md) · team
 - _TODO_ · CONCEPT operator name + activities · · Member 4
 - _TODO_ · Voice v1 provider · · Member 3
 - _TODO_ · Prod DB (Supabase?) · · Friend

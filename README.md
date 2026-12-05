@@ -10,6 +10,8 @@ An assistant (chat + voice, Hinglish) that answers enquiries **only from the ope
 | Doc | What |
 |---|---|
 | [docs/PLAN.md](docs/PLAN.md) | The 48-hour plan, roles, timeline, demo script |
+| [docs/PRODUCT.md](docs/PRODUCT.md) | Product spec: owner journey, screens, loopholes closed |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | What OkGhumo & Bucketlistt do today |
 | [docs/GUARDRAILS.md](docs/GUARDRAILS.md) | How the AI stays honest (read this!) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System design, folders, data model |
 | [docs/BUSINESS_CASE.md](docs/BUSINESS_CASE.md) | Who pays, how much, first 20 operators, risk |

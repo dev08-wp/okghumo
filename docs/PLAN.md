@@ -6,9 +6,11 @@
 
 ---
 
+> **Product spec (screens, owner journey, loopholes): [PRODUCT.md](PRODUCT.md).** What OkGhumo/Bucketlistt do today: [RESEARCH.md](RESEARCH.md).
+
 ## 1. What we are building (one sentence)
 
-**A front desk that never says something it can't back up.** It's an AI that answers an adventure operator's calls and WhatsApp/chat enquiries, using only that operator's own activities, slots and rules. It says a clear "no" when a rule says no. It remembers every customer. At 8 pm the owner sees the whole Saturday on one screen.
+**OkGhumo AI Desk: a module inside OkGhumo, a front desk that never says something it can't back up.** It's an AI that answers an adventure operator's calls and WhatsApp/chat enquiries, using only that operator's own activities, slots and rules. It says a clear "no" when a rule says no. It remembers every customer. At 8 pm the owner sees the whole Saturday on one screen.
 
 ### Who it's for: the OWNER (decision made, see §7)
 The owner is the one who pays, sees the 20 missed calls at 8 pm, and loses bookings. The desk staff benefit, but the owner is our buyer and our user for the operator screen.
@@ -36,7 +38,9 @@ The problem statement asks for 3 things. These are **P0**. Nothing else matters 
 |---|---|---|
 | 1 | **Assistant (chat first, then voice)** | Never promises what isn't available. Says no correctly. |
 | 2 | **Customer memory** | The second chat doesn't start from zero. If they change their mind (6 → 9 people), memory updates and keeps the history. |
-| 3 | **Operator screen** | Every enquiry, what was promised, what's still open, who follows up. The whole Saturday on one screen at 8 pm. |
+| 3 | **Operator screen** (phone-first) | Every enquiry, what was promised, what's still open, who follows up. The whole Saturday on one screen at 8 pm: Needs-you-now, funnel (Enquiry → Held → Confirmed → Done / Cancelled / Lost), questions inbox, callbacks, source of every AI answer. |
+| 4 | **Listing form** (our addition) | Pick-list first, type if missing. Safety fields can't be skipped silently. Conflict check blocks contradictory fields. "Ask the AI" preview shows the answer + which field it used. |
+| 5 | **Questions inbox** (our addition) | Owner replies "to this customer only" or "reply + teach the AI" (optional expiry). AI groups repeated questions and suggests FAQs; nothing is learned without approval. |
 
 ### Bonus (P1, pick in this order)
 1. **Says no correctly: age, weight, safety rules** ← core of our pitch, basically P0 for us
@@ -48,8 +52,9 @@ The problem statement asks for 3 things. These are **P0**. Nothing else matters 
 
 ### P2 (only if P0+P1 are solid)
 - **Draft follow-up email / WhatsApp text** for the owner to send (AI drafts, human sends; never auto-sent)
+- Paste-to-fill: paste an old listing → AI drafts the form, owner confirms each field
 - Callback list: "missed call at 7 am → AI called back / AI messaged → status"
-- Real phone line: **concept only**. The rules forbid real phone numbers, so the demo "call" is browser voice.
+- Real phone line, WhatsApp API, live OkGhumo/Bucketlistt sync: **concept only**. Demo uses [SIMULATED] call, WhatsApp thread, and "Bucketlistt booking arrives" button (see PRODUCT.md §5).
 
 ### Explicitly NOT doing
 - Taking payments (rules forbid it; OkGhumo already does it)
@@ -65,7 +70,7 @@ The problem statement asks for 3 things. These are **P0**. Nothing else matters 
 | 1 | **Devraj** | **AI lead (the brain)** | Agent loop, tools, system prompt, rules engine, grounding check, memory extraction. Final call on anything the AI says. | ✅ Claude Code #1 |
 | 2 | **Friend** | **Full-stack lead** | Next.js app, database, chat UI, **operator screen**, deploy (Vercel), API routes, auth for the operator page. | ✅ Claude Code #2 |
 | 3 | Member 3 | **Voice + QA lead** | Voice pipeline (speech-to-text → our `/api/chat` → text-to-speech), Hinglish testing, consent banner, latency. Runs the **eval / red-team suite** and breaks the AI on purpose every few hours. | Uses Claude chat; pairs with #1 for code |
-| 4 | Member 4 | **Research + data owner** | Talks to **≥2 real businesses** (gym, salon, turf, rafting, tour desk). Fills `data/operators/*.json` for our **made-up (CONCEPT) operator**. Writes the **business case** (pricing, first 20 operators, risk). Checks bucketlistt.com and okghumo.in. | No |
+| 4 | Member 4 | **Research + data owner** | Talks to **≥2 real businesses** (gym, salon, turf, rafting, tour desk). Fills `data/operators/*.json` for our **made-up (CONCEPT) operators**: a day-activity operator (main demo) and a multi-day trip operator (2nd). Writes the **business case** (pricing, first 20 operators, risk). Checks bucketlistt.com and okghumo.in. | No |
 | 5 | Member 5 | **Pitch + design + reel** | Operator screen design (with #2), demo script, slides, the **30–45 s reel** tagging @bucketlistt (an adventure reel for customers, not a product demo). Records the final demo video. | No |
 
 **Rule for both Claude Codes:** each works on its own folders (see `CLAUDE.md`), on its own branch, and opens small PRs into `main`. Devraj owns `src/lib/ai/**` and `src/lib/rules/**`. Friend owns `src/app/**`, `src/components/**` and `src/lib/store/**`. Shared types live in `src/lib/kb/types.ts`. Change it only with a heads-up in the group chat.
