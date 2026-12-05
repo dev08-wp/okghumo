@@ -448,6 +448,7 @@ function MissedCalls({ data, op, act, customerName }: { data: Data; op: string; 
           Simulate a missed call
         </Btn>
       </form>
+      <PhoneLink link={data.phoneLink} />
       {data.missedCalls.length === 0 ? (
         <p className="text-silt">No missed calls yet. When you miss one, the desk messages the caller on WhatsApp and keeps the chat going.</p>
       ) : (
@@ -465,6 +466,46 @@ function MissedCalls({ data, op, act, customerName }: { data: Data; op: string; 
         </ul>
       )}
     </Section>
+  );
+}
+
+const ago = (iso: string | null) => {
+  if (!iso) return null;
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+};
+
+/** Is the owner's Android phone talking to the app? (docs/PHONE_SETUP.md) */
+function PhoneLink({ link }: { link: Data["phoneLink"] }) {
+  const rows: [string, string | null][] = [
+    ["MacroDroid (missed calls)", link.lastMissedCallOk],
+    ["AutoResponder (WhatsApp replies)", link.lastAutoresponderOk],
+  ];
+  const anyFail = link.recent.some((e) => !e.ok);
+  return (
+    <details className="mb-3 rounded-xl border border-river/10 bg-glacier/60 px-3 py-2 text-sm" open={anyFail && link.recent[0] && !link.recent[0].ok}>
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="font-medium">Your phone</span>
+        {rows.map(([label, at]) => (
+          <span key={label} className="flex items-center gap-1.5">
+            <span className={`h-2 w-2 rounded-full ${at ? "bg-rapid" : "border border-dashed border-silt"}`} aria-hidden />
+            {label}: <span className="text-silt">{at ? ago(at) : "not connected yet"}</span>
+          </span>
+        ))}
+        {anyFail && <Pill tone="danger">Problem, open</Pill>}
+      </summary>
+      {link.recent.length === 0 ? (
+        <p className="mt-2 text-silt">Nothing from your phone yet. Set it up with docs/PHONE_SETUP.md, then miss a call from another phone.</p>
+      ) : (
+        <ul className="mt-2 space-y-1">
+          {link.recent.map((e, i) => (
+            <li key={i} className={e.ok ? "" : "text-danger"}>
+              <span className="num text-silt">{time(e.at)}</span> {e.hook === "missed-call" ? "MacroDroid" : "AutoResponder"}: {e.note}
+            </li>
+          ))}
+        </ul>
+      )}
+    </details>
   );
 }
 

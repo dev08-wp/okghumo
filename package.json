@@ -9,7 +9,8 @@
     "lint": "eslint",
     "test": "node --test tests/",
     "typecheck": "tsc --noEmit",
-    "eval": "node scripts/eval.ts"
+    "eval": "node scripts/eval.ts",
+    "phone-check": "node scripts/phone-check.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

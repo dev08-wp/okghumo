@@ -114,7 +114,18 @@ export interface MissedCall {
   botPaused?: boolean;
 }
 
+/** Every time the owner's phone apps contact the server, so setup problems are visible on Today. */
+export interface HookEvent {
+  at: string;
+  /** null when the request was refused before we knew the operator (e.g. wrong secret). */
+  operatorId: string | null;
+  hook: "missed-call" | "autoresponder";
+  ok: boolean;
+  note: string;
+}
+
 interface DB {
+  hookEvents: HookEvent[];
   missedCalls: MissedCall[];
   customers: Customer[];
   enquiries: Enquiry[];
@@ -127,6 +138,7 @@ interface DB {
 
 // ---------- storage (src/lib/storage.ts: Upstash Redis on Vercel, JSON file locally) ----------
 const empty = (): DB => ({
+  hookEvents: [],
   missedCalls: [],
   customers: [],
   enquiries: [],
@@ -546,6 +558,11 @@ export async function dashboard(kb: OperatorKB) {
       blocked_replies: followUps.filter((f) => f.kind === "blocked_reply").length,
     },
     funnel,
+    phoneLink: (() => {
+      const ev = db.hookEvents.filter((e) => e.operatorId === operatorId || e.operatorId === null).sort((a, b) => b.at.localeCompare(a.at));
+      const last = (hook: HookEvent["hook"]) => ev.find((e) => e.hook === hook && e.ok)?.at ?? null;
+      return { recent: ev.slice(0, 12), lastMissedCallOk: last("missed-call"), lastAutoresponderOk: last("autoresponder") };
+    })(),
     missedCalls: missed.map((m) => {
       const e = enquiries.find((x) => x.customerId === m.customerId);
       const replies = e?.turns.filter((t) => t.role === "customer" && (t.channel ?? e.channel) === "whatsapp" && t.at >= m.at) ?? [];
@@ -649,4 +666,11 @@ export async function whatsappThread(operatorId: string, customerId: string): Pr
     .filter((m) => m.customerId === customerId && m.status === "sent")
     .map((m) => ({ at: m.createdAt, from: "business", kind: "owner", text: m.text }));
   return [...turns, ...owner].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+const MAX_HOOK_EVENTS = 100;
+export async function logHook(e: Omit<HookEvent, "at">) {
+  const db = await read();
+  db.hookEvents = [...db.hookEvents, { ...e, at: iso() }].slice(-MAX_HOOK_EVENTS);
+  await write(db);
 }
