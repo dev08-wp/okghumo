@@ -5,7 +5,7 @@
 // Saving is BLOCKED while two fields contradict each other (conflict check, server side).
 import { useCallback, useEffect, useState } from "react";
 import type { Activity, Offer, OperatorKB, Slot } from "../types";
-import { Badge, Btn, OperatorNav, Section, post, useOperator } from "../ui";
+import { Btn, Pill, Section, TopBar, post, useOperator } from "../ui";
 
 // Pick-list vocabularies (UI options the owner chooses from, not operator facts).
 const INCLUDE_OPTIONS = ["Transport", "Safety gear", "Certified guide", "Meals", "Stay", "Photos", "Videos", "Wetsuit", "Entry tickets", "Permits", "Insurance"];
@@ -54,20 +54,28 @@ export default function Listings() {
     }
   };
 
-  if (!kb || !op) return <p className="p-6">Loading…</p>;
+  if (!kb || !op)
+    return (
+      <>
+        <TopBar op={op} ops={ops} choose={choose} here="listings" />
+        <p className="p-6 text-silt">Loading listings…</p>
+      </>
+    );
   const activity = kb.activities.find((a) => a.id === selected) ?? null;
 
   return (
-    <main className="mx-auto max-w-5xl space-y-4 bg-gray-50 p-3 md:p-6">
+    <>
+    <TopBar op={op} ops={ops} choose={choose} here="listings" />
+    <main className="mx-auto w-full max-w-5xl space-y-8 px-4 py-6">
       <header className="space-y-2">
-        <h1 className="text-xl font-bold">{kb.operator.name}: listings & settings</h1>
-        <OperatorNav op={op} ops={ops} choose={choose} here="listings" />
-        <p className="text-xs text-gray-600">
+        <p className="text-sm text-silt">{kb.operator.name}</p>
+        <h1 className="font-display text-4xl font-bold">Listings and settings</h1>
+        <p className="text-xs text-silt">
           Everything here is a made-up CONCEPT operator. Leave a field “Not decided” if you don&apos;t know it: the AI will then say it doesn&apos;t know.
         </p>
-        {msg && <p className="rounded bg-blue-50 p-2 text-sm">{msg}</p>}
+        {msg && <p className="rounded bg-mist p-2 text-sm">{msg}</p>}
         {conflicts.length > 0 && (
-          <div className="rounded border border-red-300 bg-red-50 p-2 text-sm">
+          <div className="rounded border border-danger/40 bg-danger/10 p-2 text-sm">
             <b>These fields contradict each other. Pick one value for each:</b>
             <ul className="ml-4 list-disc">
               {conflicts.map((c, i) => (
@@ -87,10 +95,10 @@ export default function Listings() {
             <button
               key={a.id}
               onClick={() => setSelected(a.id)}
-              className={`rounded border px-2 py-1 text-sm ${selected === a.id ? "border-black bg-black text-white" : "bg-white"}`}
+              className={`rounded-md border border-river/25 bg-white px-2 py-1 text-sm ${selected === a.id ? "border-river bg-river text-white" : "bg-white"}`}
             >
               {a.name} <span className="opacity-70">({a.type === "multi_day_trip" ? "trip" : "activity"})</span>
-              {undecided[a.id]?.length ? <span className="ml-1 text-amber-600">· {undecided[a.id].length} not decided</span> : null}
+              {undecided[a.id]?.length ? <span className="ml-1 text-jacket">· {undecided[a.id].length} not decided</span> : null}
             </button>
           ))}
         </div>
@@ -115,6 +123,7 @@ export default function Listings() {
       <Offers kb={kb} save={save} />
       <OperatorSettings kb={kb} save={save} />
     </main>
+    </>
   );
 }
 
@@ -125,18 +134,18 @@ function NumOrUndecided({ label, value, onChange, unit }: { label: string; value
   const open = value !== null || editing;
   return (
     <label className="block text-sm">
-      <span className="text-gray-700">{label}</span>
+      <span className="text-river">{label}</span>
       <div className="flex items-center gap-2">
         <input
           type="number"
-          className="w-28 rounded border px-2 py-1 disabled:bg-gray-100"
+          className="w-28 rounded-md border border-river/25 bg-white px-2 py-1 disabled:border-dashed disabled:bg-glacier"
           value={value ?? ""}
           disabled={!open}
           placeholder={open ? "type it" : ""}
           onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))}
         />
         {unit}
-        <label className="flex items-center gap-1 text-xs text-gray-600">
+        <label className="flex items-center gap-1 text-xs text-silt">
           <input
             type="checkbox"
             checked={!open}
@@ -156,9 +165,9 @@ function TextOrNull({ label, value, onChange, area, placeholder }: { label: stri
   const El = area ? "textarea" : "input";
   return (
     <label className="block text-sm">
-      <span className="text-gray-700">{label}</span>
+      <span className="text-river">{label}</span>
       <El
-        className="w-full rounded border px-2 py-1"
+        className="w-full rounded-md border border-river/25 bg-white px-2 py-1"
         value={value ?? ""}
         placeholder={placeholder ?? "Not decided"}
         onChange={(e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => onChange(e.target.value.trim() === "" ? null : e.target.value)}
@@ -175,10 +184,10 @@ function Chips({ label, options, value, onChange, allowNull = true }: { label: s
   const toggle = (o: string) => onChange(list.includes(o) ? list.filter((x) => x !== o) : [...list, o]);
   return (
     <div className="text-sm">
-      <span className="text-gray-700">{label}</span>
+      <span className="text-river">{label}</span>
       {allowNull && value === null ? (
         <div>
-          <span className="text-xs text-gray-500">Not decided </span>
+          <span className="text-xs text-silt">Not decided </span>
           <Btn onClick={() => onChange([])}>Set it</Btn>
         </div>
       ) : (
@@ -188,13 +197,13 @@ function Chips({ label, options, value, onChange, allowNull = true }: { label: s
               key={o}
               type="button"
               onClick={() => toggle(o)}
-              className={`rounded-full border px-2 py-0.5 text-xs ${list.includes(o) ? "border-black bg-black text-white" : "bg-white"}`}
+              className={`rounded-full border px-2 py-0.5 text-xs ${list.includes(o) ? "border-river bg-river text-white" : "bg-white"}`}
             >
               {o}
             </button>
           ))}
           <input
-            className="w-28 rounded border px-1 text-xs"
+            className="w-28 rounded-md border border-river/25 bg-white px-1 text-xs"
             placeholder="+ Other, Enter"
             value={other}
             onChange={(e) => setOther(e.target.value)}
@@ -207,7 +216,7 @@ function Chips({ label, options, value, onChange, allowNull = true }: { label: s
             }}
           />
           {allowNull && (
-            <button type="button" className="text-xs text-gray-500 underline" onClick={() => onChange(null)}>
+            <button type="button" className="text-xs text-silt underline" onClick={() => onChange(null)}>
               mark not decided
             </button>
           )}
@@ -223,11 +232,11 @@ function NewListing({ onCreate }: { onCreate: (type: Activity["type"], name: str
   const [type, setType] = useState<Activity["type"]>("day_activity");
   return (
     <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-      <select className="rounded border px-2 py-1" value={type} onChange={(e) => setType(e.target.value as Activity["type"])}>
+      <select className="rounded-md border border-river/25 bg-white px-2 py-1" value={type} onChange={(e) => setType(e.target.value as Activity["type"])}>
         <option value="day_activity">Day activity (slots)</option>
         <option value="multi_day_trip">Multi-day trip (departures)</option>
       </select>
-      <input className="rounded border px-2 py-1" placeholder="Name, e.g. the trip title" value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="rounded-md border border-river/25 bg-white px-2 py-1" placeholder="Name, e.g. the trip title" value={name} onChange={(e) => setName(e.target.value)} />
       <Btn kind="primary" disabled={name.trim().length < 2} onClick={() => { onCreate(type, name.trim()); setName(""); }}>
         + New listing
       </Btn>
@@ -244,7 +253,7 @@ function ActivityForm({ a, undecided, onSave, onDelete }: { a: Activity; undecid
   return (
     <Section title={`Edit: ${a.name}`}>
       {undecided.length > 0 && (
-        <p className="mb-2 rounded bg-amber-50 p-2 text-xs">
+        <p className="mb-2 rounded bg-jacket-wash p-2 text-xs">
           The AI will say “I don&apos;t know” for: <b>{undecided.join(", ")}</b>
         </p>
       )}
@@ -262,8 +271,8 @@ function ActivityForm({ a, undecided, onSave, onDelete }: { a: Activity; undecid
         </div>
         <NumOrUndecided label="Price" unit="₹" value={f.price_inr} onChange={(v) => set("price_inr", v)} />
         <label className="block text-sm">
-          <span className="text-gray-700">Price is</span>
-          <select className="block rounded border px-2 py-1" value={f.price_note ?? ""} onChange={(e) => set("price_note", e.target.value || null)}>
+          <span className="text-river">Price is</span>
+          <select className="block rounded-md border border-river/25 bg-white px-2 py-1" value={f.price_note ?? ""} onChange={(e) => set("price_note", e.target.value || null)}>
             <option value="">Not decided</option>
             <option>per person</option>
             <option>per group</option>
@@ -293,7 +302,7 @@ function ActivityForm({ a, undecided, onSave, onDelete }: { a: Activity; undecid
       </div>
       <div className="mt-2">
         <Chips label="Health conditions that are a hard NO" options={CONDITION_OPTIONS} value={f.rules.blocked_conditions} onChange={(v) => rule("blocked_conditions", v ?? [])} allowNull={false} />
-        <p className="text-xs text-gray-500">Any other health condition a customer mentions always goes to your staff.</p>
+        <p className="text-xs text-silt">Any other health condition a customer mentions always goes to your staff.</p>
       </div>
 
       {trip && <Itinerary f={f} set={set} />}
@@ -324,17 +333,17 @@ function Itinerary({ f, set }: { f: Activity; set: <K extends keyof Activity>(k:
           <div key={i} className="rounded border p-2">
             <div className="flex items-center justify-between">
               <b>Day {d.day}</b>
-              <button className="text-xs text-red-600 underline" onClick={() => set("itinerary", days.filter((_, j) => j !== i).map((x, j) => ({ ...x, day: j + 1 })))}>
+              <button className="text-xs text-danger underline" onClick={() => set("itinerary", days.filter((_, j) => j !== i).map((x, j) => ({ ...x, day: j + 1 })))}>
                 remove
               </button>
             </div>
             <div className="grid gap-2 md:grid-cols-2">
               <TextOrNull label="Title / where" value={d.title} onChange={(v) => upd(i, { title: v })} />
               <label className="block text-sm">
-                <span className="text-gray-700">Stay type</span>
+                <span className="text-river">Stay type</span>
                 <input
                   list="stay-types"
-                  className="w-full rounded border px-2 py-1"
+                  className="w-full rounded-md border border-river/25 bg-white px-2 py-1"
                   placeholder="Not decided (pick or type)"
                   value={d.stay?.type ?? ""}
                   onChange={(e) => upd(i, { stay: { name: d.stay?.name ?? null, room: d.stay?.room ?? null, type: e.target.value || null } })}
@@ -368,21 +377,21 @@ function Media({ f, set }: { f: Activity; set: <K extends keyof Activity>(k: K, 
     <div className="text-sm">
       {f.media.map((m, i) => (
         <div key={i} className="flex items-center gap-2">
-          <Badge>{m.kind}</Badge>
+          <Pill>{m.kind}</Pill>
           <a className="truncate underline" href={m.url} target="_blank" rel="noreferrer">
             {m.url}
           </a>
-          <button className="text-xs text-red-600 underline" onClick={() => set("media", f.media.filter((_, j) => j !== i))}>
+          <button className="text-xs text-danger underline" onClick={() => set("media", f.media.filter((_, j) => j !== i))}>
             remove
           </button>
         </div>
       ))}
       <div className="mt-1 flex flex-wrap gap-2">
-        <select className="rounded border px-1" value={kind} onChange={(e) => setKind(e.target.value as "image" | "video")}>
+        <select className="rounded-md border border-river/25 bg-white px-1" value={kind} onChange={(e) => setKind(e.target.value as "image" | "video")}>
           <option value="image">Photo</option>
           <option value="video">Video</option>
         </select>
-        <input className="flex-1 rounded border px-2 py-1" placeholder="Link to photo/video (upload: TODO friend)" value={url} onChange={(e) => setUrl(e.target.value)} />
+        <input className="flex-1 rounded-md border border-river/25 bg-white px-2 py-1" placeholder="Link to photo/video (upload: TODO friend)" value={url} onChange={(e) => setUrl(e.target.value)} />
         <Btn disabled={!url.trim()} onClick={() => { set("media", [...f.media, { kind, url: url.trim(), caption: null }]); setUrl(""); }}>
           Add
         </Btn>
@@ -397,11 +406,11 @@ function Slots({ a, slots, save }: { a: Activity; slots: Slot[]; save: (b: Recor
   const [booked, setBooked] = useState("0");
   return (
     <Section title={a.type === "multi_day_trip" ? "Departures" : "Slots"}>
-      {slots.length === 0 && <p className="text-sm text-gray-500">None yet: the AI won&apos;t offer any time.</p>}
+      {slots.length === 0 && <p className="text-sm text-silt">None yet: the AI won&apos;t offer any time.</p>}
       {slots.map((s) => (
         <div key={s.id} className="flex items-center gap-2 text-sm">
           {s.start.replace("T", " ")} · capacity {s.capacity} · already booked {s.booked}
-          <button className="text-xs text-red-600 underline" onClick={() => save({ kind: "delete_slot", id: s.id })}>
+          <button className="text-xs text-danger underline" onClick={() => save({ kind: "delete_slot", id: s.id })}>
             remove
           </button>
         </div>
@@ -409,15 +418,15 @@ function Slots({ a, slots, save }: { a: Activity; slots: Slot[]; save: (b: Recor
       <div className="mt-2 flex flex-wrap items-end gap-2 text-sm">
         <label>
           Start
-          <input type="datetime-local" className="block rounded border px-1" value={start} onChange={(e) => setStart(e.target.value)} />
+          <input type="datetime-local" className="block rounded-md border border-river/25 bg-white px-1" value={start} onChange={(e) => setStart(e.target.value)} />
         </label>
         <label>
           Capacity
-          <input type="number" className="block w-20 rounded border px-1" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+          <input type="number" className="block w-20 rounded-md border border-river/25 bg-white px-1" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
         </label>
         <label>
           Already booked
-          <input type="number" className="block w-20 rounded border px-1" value={booked} onChange={(e) => setBooked(e.target.value)} />
+          <input type="number" className="block w-20 rounded-md border border-river/25 bg-white px-1" value={booked} onChange={(e) => setBooked(e.target.value)} />
         </label>
         <Btn
           disabled={!start || !capacity}
@@ -440,21 +449,21 @@ function Offers({ kb, save }: { kb: OperatorKB; save: (b: Record<string, unknown
   const [o, setO] = useState<Offer>(blank);
   return (
     <Section title="Offers (the AI mentions one only when all its conditions are met)">
-      {kb.offers.length === 0 && <p className="text-sm text-gray-500">No offers: the AI offers no discounts.</p>}
+      {kb.offers.length === 0 && <p className="text-sm text-silt">No offers: the AI offers no discounts.</p>}
       {kb.offers.map((x) => (
         <div key={x.id} className="text-sm">
           <b>{x.text}</b> · {x.activity_ids ? x.activity_ids.join(", ") : "all listings"}
           {x.min_group_size !== null && ` · group ${x.min_group_size}+`}
           {(x.valid_from || x.valid_to) && ` · ${x.valid_from ?? "…"} to ${x.valid_to ?? "…"}`}{" "}
-          <button className="text-xs text-red-600 underline" onClick={() => save({ kind: "delete_offer", id: x.id })}>
+          <button className="text-xs text-danger underline" onClick={() => save({ kind: "delete_offer", id: x.id })}>
             remove
           </button>
         </div>
       ))}
       <div className="mt-2 grid gap-2 text-sm md:grid-cols-2">
-        <input className="rounded border px-2 py-1" placeholder="Offer text the AI may say" value={o.text} onChange={(e) => setO({ ...o, text: e.target.value })} />
+        <input className="rounded-md border border-river/25 bg-white px-2 py-1" placeholder="Offer text the AI may say" value={o.text} onChange={(e) => setO({ ...o, text: e.target.value })} />
         <select
-          className="rounded border px-2 py-1"
+          className="rounded-md border border-river/25 bg-white px-2 py-1"
           value={o.activity_ids?.[0] ?? ""}
           onChange={(e) => setO({ ...o, activity_ids: e.target.value ? [e.target.value] : null })}
         >
@@ -469,11 +478,11 @@ function Offers({ kb, save }: { kb: OperatorKB; save: (b: Record<string, unknown
         <div className="flex gap-2">
           <label>
             From
-            <input type="date" className="block rounded border px-1" value={o.valid_from ?? ""} onChange={(e) => setO({ ...o, valid_from: e.target.value || null })} />
+            <input type="date" className="block rounded-md border border-river/25 bg-white px-1" value={o.valid_from ?? ""} onChange={(e) => setO({ ...o, valid_from: e.target.value || null })} />
           </label>
           <label>
             To
-            <input type="date" className="block rounded border px-1" value={o.valid_to ?? ""} onChange={(e) => setO({ ...o, valid_to: e.target.value || null })} />
+            <input type="date" className="block rounded-md border border-river/25 bg-white px-1" value={o.valid_to ?? ""} onChange={(e) => setO({ ...o, valid_to: e.target.value || null })} />
           </label>
         </div>
       </div>
@@ -519,12 +528,12 @@ function OperatorSettings({ kb, save }: { kb: OperatorKB; save: (b: Record<strin
       <div className="mt-2 text-sm">
         Staff who take handovers:{" "}
         {settings.staff.map((s) => (
-          <Badge key={s.name}>
+          <Pill key={s.name}>
             {s.name}{" "}
             <button onClick={() => setSettings({ ...settings, staff: settings.staff.filter((x) => x.name !== s.name) })}>×</button>
-          </Badge>
+          </Pill>
         ))}{" "}
-        <input className="rounded border px-1" placeholder="Name" value={staff} onChange={(e) => setStaff(e.target.value)} />
+        <input className="rounded-md border border-river/25 bg-white px-1" placeholder="Name" value={staff} onChange={(e) => setStaff(e.target.value)} />
         <Btn disabled={!staff.trim()} onClick={() => { setSettings({ ...settings, staff: [...settings.staff, { name: staff.trim(), role: null }] }); setStaff(""); }}>
           Add
         </Btn>
@@ -563,16 +572,16 @@ function AskTheAI({ operatorId }: { operatorId: string }) {
   return (
     <Section title="Ask the AI (preview: nothing is saved, no customer sees it)">
       <div className="flex gap-2">
-        <input className="flex-1 rounded border px-2 py-1 text-sm" placeholder="e.g. Can my 13 year old come?" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="flex-1 rounded-md border border-river/25 bg-white px-2 py-1 text-sm" placeholder="e.g. Can my 13 year old come?" value={q} onChange={(e) => setQ(e.target.value)} />
         <Btn kind="primary" disabled={!q.trim() || busy} onClick={ask}>
           {busy ? "…" : "Ask"}
         </Btn>
       </div>
       {res && (
-        <div className="mt-2 rounded bg-gray-100 p-2 text-sm">
+        <div className="mt-2 rounded bg-glacier p-2 text-sm">
           <p>{res.reply}</p>
-          <p className="mt-1 text-xs text-gray-600">Answered from: {res.sources.length ? res.sources.join(" · ") : "no operator facts"}</p>
-          {res.flagged.length > 0 && <p className="text-xs text-red-600">Blocked by safety check: {res.flagged.join("; ")}</p>}
+          <p className="mt-1 text-xs text-silt">Answered from: {res.sources.length ? res.sources.join(" · ") : "no operator facts"}</p>
+          {res.flagged.length > 0 && <p className="text-xs text-danger">Blocked by safety check: {res.flagged.join("; ")}</p>}
         </div>
       )}
     </Section>

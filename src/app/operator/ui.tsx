@@ -1,38 +1,81 @@
 "use client";
 
-// Small shared UI bits for the operator screens. TODO(member 5 + friend): real design pass.
+// Shared UI for the "evening river log" look. Tokens live in globals.css.
 import { useEffect, useState } from "react";
 
-export function Section({ title, children, tone }: { title: string; children: React.ReactNode; tone?: "alert" }) {
+export function Section({
+  title,
+  aside,
+  children,
+  className = "",
+}: {
+  title: string;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
-    <section className={`rounded-xl border p-3 ${tone === "alert" ? "border-red-300 bg-red-50" : "bg-white"}`}>
-      <h2 className="mb-2 text-sm font-semibold uppercase tracking-wide text-gray-600">{title}</h2>
+    <section className={className}>
+      <div className="mb-2 flex items-baseline justify-between gap-3 border-b border-mist pb-1">
+        <h2 className="font-display text-lg font-semibold">{title}</h2>
+        {aside && <div className="text-sm text-silt">{aside}</div>}
+      </div>
       {children}
     </section>
   );
 }
 
-export function Badge({ children, color = "gray" }: { children: React.ReactNode; color?: string }) {
-  const colors: Record<string, string> = {
-    gray: "bg-gray-100 text-gray-700",
-    green: "bg-green-100 text-green-800",
-    amber: "bg-amber-100 text-amber-800",
-    red: "bg-red-100 text-red-800",
-    blue: "bg-blue-100 text-blue-800",
-  };
-  return <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${colors[color]}`}>{children}</span>;
+const PILL: Record<string, string> = {
+  river: "bg-river text-white",
+  rapid: "bg-rapid/15 text-rapid",
+  jacket: "bg-jacket text-white",
+  muted: "bg-mist text-river",
+  danger: "bg-danger/10 text-danger",
+  unknown: "border border-dashed border-silt text-silt",
+};
+export function Pill({ children, tone = "muted" }: { children: React.ReactNode; tone?: keyof typeof PILL }) {
+  return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${PILL[tone]}`}>{children}</span>;
 }
 
-export const Sim = () => <Badge color="amber">SIMULATED</Badge>;
+/** Marks anything faked for the demo (calls, WhatsApp, other booking apps). */
+export const Sim = () => (
+  <span title="Simulated for the demo: no real phone, WhatsApp or booking app is connected" className="rounded border border-dashed border-silt px-1 text-[11px] text-silt">
+    simulated
+  </span>
+);
 
-export function Btn(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "plain" | "danger" }) {
+/** Undecided / unknown value: dashed, never a made-up default. */
+export const Unknown = ({ label = "not decided" }: { label?: string }) => (
+  <span className="rounded border border-dashed border-silt px-1.5 text-sm text-silt">{label}</span>
+);
+
+export function Btn(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: "primary" | "plain" | "act" | "danger" }) {
   const { kind = "plain", className = "", ...rest } = props;
   const k = {
-    primary: "bg-black text-white",
-    plain: "border bg-white",
-    danger: "border border-red-300 bg-white text-red-700",
+    primary: "bg-river text-white hover:bg-river-soft",
+    act: "bg-jacket text-white hover:brightness-95",
+    plain: "border border-river/25 bg-white text-river hover:border-river",
+    danger: "border border-danger/40 bg-white text-danger hover:border-danger",
   }[kind];
-  return <button {...rest} className={`rounded px-2 py-1 text-sm disabled:opacity-50 ${k} ${className}`} />;
+  return <button {...rest} className={`rounded-md px-3 py-1.5 text-sm font-medium disabled:opacity-40 ${k} ${className}`} />;
+}
+
+/** Seats as dots, like seats in a raft: filled = taken, ring = free. */
+export function SeatDots({ capacity, left }: { capacity: number; left: number }) {
+  const taken = capacity - left;
+  if (capacity > 24)
+    return (
+      <span className="num text-sm">
+        {left}/{capacity} free
+      </span>
+    );
+  return (
+    <span className="inline-flex flex-wrap gap-1" aria-label={`${left} of ${capacity} seats free`}>
+      {Array.from({ length: capacity }, (_, i) => (
+        <span key={i} className={`h-2.5 w-2.5 rounded-full ${i < taken ? "bg-river" : "border border-river/40"}`} />
+      ))}
+    </span>
+  );
 }
 
 /** Operator picker (reads ?op= from the URL, defaults to the first operator). */
@@ -43,9 +86,9 @@ export function useOperator(): [string | null, { id: string; name: string }[], (
     fetch("/api/listing")
       .then((r) => r.json())
       .then((d) => {
-        setOps(d.operators);
+        setOps(d.operators ?? []);
         const fromUrl = new URLSearchParams(window.location.search).get("op");
-        setOp(fromUrl ?? d.operators[0]?.id ?? null);
+        setOp(fromUrl ?? d.operators?.[0]?.id ?? null);
       });
   }, []);
   const choose = (id: string) => {
@@ -57,32 +100,63 @@ export function useOperator(): [string | null, { id: string; name: string }[], (
   return [op, ops, choose];
 }
 
-export function OperatorNav({ op, ops, choose, here }: { op: string | null; ops: { id: string; name: string }[]; choose: (id: string) => void; here: "dashboard" | "listings" }) {
+export function TopBar({
+  op,
+  ops,
+  choose,
+  here,
+}: {
+  op: string | null;
+  ops: { id: string; name: string }[];
+  choose: (id: string) => void;
+  here: "today" | "listings" | "customer";
+}) {
+  const link = (key: typeof here, href: string, label: string) => (
+    <a
+      href={`${href}?op=${op ?? ""}`}
+      aria-current={here === key ? "page" : undefined}
+      className={`rounded-md px-2.5 py-1 ${here === key ? "bg-white/15 font-semibold" : "text-white/80 hover:text-white"}`}
+    >
+      {label}
+    </a>
+  );
   return (
-    <nav className="flex flex-wrap items-center gap-3 text-sm">
-      <select className="rounded border px-2 py-1" value={op ?? ""} onChange={(e) => choose(e.target.value)}>
-        {ops.map((o) => (
-          <option key={o.id} value={o.id}>
-            {o.name}
-          </option>
-        ))}
-      </select>
-      <a className={here === "dashboard" ? "font-semibold" : "underline"} href={`/operator?op=${op ?? ""}`}>
-        Today
-      </a>
-      <a className={here === "listings" ? "font-semibold" : "underline"} href={`/operator/listings?op=${op ?? ""}`}>
-        Listings & settings
-      </a>
-      <a className="underline" href={`/?op=${op ?? ""}`}>
-        Customer view →
-      </a>
-    </nav>
+    <header className="bg-river text-white">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+        <span className="font-display text-base font-semibold">OkGhumo AI Desk</span>
+        <nav className="flex gap-1 text-sm">
+          {link("today", "/operator", "Today")}
+          {link("listings", "/operator/listings", "Listings")}
+          {link("customer", "/", "Customer view")}
+        </nav>
+        <select
+          aria-label="Operator"
+          className="ml-auto max-w-[16rem] rounded-md border border-white/30 bg-river px-2 py-1 text-sm"
+          value={op ?? ""}
+          onChange={(e) => choose(e.target.value)}
+        >
+          {ops.map((o) => (
+            <option key={o.id} value={o.id}>
+              {o.name}
+            </option>
+          ))}
+        </select>
+      </div>
+    </header>
   );
 }
 
 export async function post(url: string, body: unknown, method = "POST") {
   const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const d = await r.json();
-  if (!r.ok) throw Object.assign(new Error(d.error ?? "failed"), { data: d });
+  if (!r.ok) throw Object.assign(new Error(typeof d.error === "string" ? d.error : "Request failed"), { data: d });
   return d;
 }
+
+export const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+export const slotTime = (start: string) => {
+  const d = new Date(start);
+  return Number.isNaN(d.getTime())
+    ? start
+    : d.toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+};

@@ -7,9 +7,9 @@ import { findConflicts, undecidedFields } from "@/lib/kb/conflicts";
 
 export async function GET(request: Request) {
   const operatorId = new URL(request.url).searchParams.get("operatorId");
-  if (!operatorId) return Response.json({ operators: listOperators() });
+  if (!operatorId) return Response.json({ operators: await listOperators() });
   try {
-    const kb = loadOperator(operatorId);
+    const kb = await loadOperator(operatorId);
     return Response.json({
       kb,
       conflicts: findConflicts(kb),
@@ -48,7 +48,7 @@ export async function PUT(request: Request) {
   const b = parsed.data;
   let kb;
   try {
-    kb = loadOperator(b.operatorId);
+    kb = await loadOperator(b.operatorId);
   } catch {
     return Response.json({ error: "unknown operator" }, { status: 404 });
   }
@@ -93,7 +93,7 @@ export async function PUT(request: Request) {
       break;
   }
 
-  const r = saveOperator(kb);
+  const r = await saveOperator(kb);
   if (!r.ok) return Response.json({ error: "conflicts", conflicts: r.conflicts }, { status: 409 });
   return Response.json({ ok: true, createdId });
 }

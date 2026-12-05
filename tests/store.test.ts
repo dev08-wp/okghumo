@@ -15,76 +15,76 @@ const slot = (id: string) => K.slots.find((s) => s.id === id)!;
 
 beforeEach(() => fs.rmSync(process.env.STORE_FILE!, { force: true }));
 
-test("hold takes seats; same customer re-holding replaces (group 6 → 9 is one hold)", () => {
-  store.getOrCreateCustomer(OP, "c1");
-  assert.ok(store.createHold(OP, slot("s10"), "c1", 6, 30).ok);
-  assert.equal(store.slotLive(OP, slot("s10")).seats_left, 2); // 10 - 2 booked - 6
-  assert.ok(store.createHold(OP, slot("s10"), "c1", 8, 30).ok);
-  assert.equal(store.slotLive(OP, slot("s10")).seats_left, 0);
-  assert.equal(store.dashboard(K).holds.length, 1);
+test("hold takes seats; same customer re-holding replaces (group 6 → 9 is one hold)", async () => {
+  await store.getOrCreateCustomer(OP, "c1");
+  assert.ok((await store.createHold(OP, slot("s10"), "c1", 6, 30)).ok);
+  assert.equal((await store.slotLive(OP, slot("s10"))).seats_left, 2); // 10 - 2 booked - 6
+  assert.ok((await store.createHold(OP, slot("s10"), "c1", 8, 30)).ok);
+  assert.equal((await store.slotLive(OP, slot("s10"))).seats_left, 0);
+  assert.equal((await store.dashboard(K)).holds.length, 1);
 });
 
-test("can't hold more seats than left, including outside bookings", () => {
-  store.addExternalBooking(OP, slot("s16"), 3);
-  const r = store.createHold(OP, slot("s16"), "c1", 2, 30);
+test("can't hold more seats than left, including outside bookings", async () => {
+  await store.addExternalBooking(OP, slot("s16"), 3);
+  const r = await store.createHold(OP, slot("s16"), "c1", 2, 30);
   assert.equal(r.ok, false);
   assert.equal(!r.ok && r.seats_left, 1);
 });
 
-test("expired hold frees seats and the customer becomes 'lost'", () => {
-  const c = store.getOrCreateCustomer(OP, "c1");
-  store.createHold(OP, slot("s14"), "c1", 4, 30);
+test("expired hold frees seats and the customer becomes 'lost'", async () => {
+  const c = await store.getOrCreateCustomer(OP, "c1");
+  await store.createHold(OP, slot("s14"), "c1", 4, 30);
   const later = new Date(Date.now() + 31 * 60_000);
-  const holds = store.dashboard(K).holds;
+  const holds = (await store.dashboard(K)).holds;
   assert.equal(store.holdState(holds[0], later), "expired");
   assert.equal(store.customerStage(c, holds, K, later), "lost");
 });
 
-test("confirmed hold never expires and stage is 'confirmed'", () => {
-  const c = store.getOrCreateCustomer(OP, "c1");
-  const r = store.createHold(OP, slot("s14"), "c1", 2, 30);
+test("confirmed hold never expires and stage is 'confirmed'", async () => {
+  const c = await store.getOrCreateCustomer(OP, "c1");
+  const r = await store.createHold(OP, slot("s14"), "c1", 2, 30);
   assert.ok(r.ok);
-  if (r.ok) store.setHoldStatus(OP, r.hold.id, "confirmed");
-  const holds = store.dashboard(K).holds;
+  if (r.ok) await store.setHoldStatus(OP, r.hold.id, "confirmed");
+  const holds = (await store.dashboard(K)).holds;
   assert.equal(store.customerStage(c, holds, K, new Date("2026-12-01")), "confirmed");
 });
 
-test("memory keeps change history", () => {
-  store.getOrCreateCustomer(OP, "c1");
-  store.updateCustomer(OP, "c1", { group_size: 6 });
-  const c = store.updateCustomer(OP, "c1", { group_size: 9 });
+test("memory keeps change history", async () => {
+  await store.getOrCreateCustomer(OP, "c1");
+  await store.updateCustomer(OP, "c1", { group_size: 6 });
+  const c = await store.updateCustomer(OP, "c1", { group_size: 9 });
   assert.deepEqual(c.history.map((h) => [h.from, h.to]), [[null, 6], [6, 9]]);
 });
 
-test("cancel slot → holds cancelled + reschedule draft with REAL open slots only", () => {
-  store.getOrCreateCustomer(OP, "c1");
-  store.createHold(OP, slot("s10"), "c1", 5, 30);
-  const r = store.cancelSlot(K, "s10", "river high");
+test("cancel slot → holds cancelled + reschedule draft with REAL open slots only", async () => {
+  await store.getOrCreateCustomer(OP, "c1");
+  await store.createHold(OP, slot("s10"), "c1", 5, 30);
+  const r = await store.cancelSlot(K, "s10", "river high");
   assert.equal(r.affected, 1);
   assert.match(r.drafts[0].text, /2026-12-12 14:00/); // 10 seats free
   assert.doesNotMatch(r.drafts[0].text, /16:00/); // only 4 seats, group of 5
   assert.equal(r.drafts[0].status, "draft"); // owner presses send
-  assert.equal(store.slotLive(OP, slot("s10")).status, "cancelled");
+  assert.equal((await store.slotLive(OP, slot("s10"))).status, "cancelled");
 });
 
-test("teach: answers every similar question and the AI may use it; customer_only does not teach", () => {
-  store.addOpenQuestion(OP, "c1", "Is there parking near the office?");
-  const q2 = store.addOpenQuestion(OP, "c2", "is there any parking");
-  store.addOpenQuestion(OP, "c3", "Can I bring my dog?");
-  const groups = store.questionGroups(OP);
+test("teach: answers every similar question and the AI may use it; customer_only does not teach", async () => {
+  await store.addOpenQuestion(OP, "c1", "Is there parking near the office?");
+  const q2 = await store.addOpenQuestion(OP, "c2", "is there any parking");
+  await store.addOpenQuestion(OP, "c3", "Can I bring my dog?");
+  const groups = await store.questionGroups(OP);
   assert.equal(groups[0].count, 2);
 
-  store.answerQuestion(OP, q2.id, "Answer from owner", "teach", null);
-  assert.equal(store.taughtAnswers(OP).length, 1);
-  assert.equal(store.questionGroups(OP).length, 1); // only the dog question left
+  await store.answerQuestion(OP, q2.id, "Answer from owner", "teach", null);
+  assert.equal((await store.taughtAnswers(OP)).length, 1);
+  assert.equal((await store.questionGroups(OP)).length, 1); // only the dog question left
 
-  const dog = store.questionGroups(OP)[0].questions[0];
-  store.answerQuestion(OP, dog.id, "Owner reply", "customer_only", null);
-  assert.equal(store.taughtAnswers(OP).length, 1);
+  const dog = (await store.questionGroups(OP))[0].questions[0];
+  await store.answerQuestion(OP, dog.id, "Owner reply", "customer_only", null);
+  assert.equal((await store.taughtAnswers(OP)).length, 1);
 });
 
-test("taught answer stops being used after it expires", () => {
-  const q = store.addOpenQuestion(OP, "c1", "Is the river open today?");
-  store.answerQuestion(OP, q.id, "Owner reply", "teach", "2026-01-01T00:00:00Z");
-  assert.equal(store.taughtAnswers(OP, new Date("2026-06-01")).length, 0);
+test("taught answer stops being used after it expires", async () => {
+  const q = await store.addOpenQuestion(OP, "c1", "Is the river open today?");
+  await store.answerQuestion(OP, q.id, "Owner reply", "teach", "2026-01-01T00:00:00Z");
+  assert.equal((await store.taughtAnswers(OP, new Date("2026-06-01"))).length, 0);
 });

@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   const b = parsed.data;
   let kb;
   try {
-    kb = loadOperator(b.operatorId);
+    kb = await loadOperator(b.operatorId);
   } catch {
     return Response.json({ error: "unknown operator" }, { status: 404 });
   }
@@ -43,22 +43,22 @@ export async function POST(request: Request) {
   try {
     switch (b.action) {
       case "confirm_hold":
-        return Response.json(store.setHoldStatus(op, b.holdId, "confirmed"));
+        return Response.json(await store.setHoldStatus(op, b.holdId, "confirmed"));
       case "release_hold":
-        return Response.json(store.setHoldStatus(op, b.holdId, "released"));
+        return Response.json(await store.setHoldStatus(op, b.holdId, "released"));
       case "external_booking":
-        store.addExternalBooking(op, slot(b.slotId), b.seats);
+        await store.addExternalBooking(op, slot(b.slotId), b.seats);
         return Response.json({ ok: true });
       case "cancel_slot":
-        return Response.json(store.cancelSlot(kb, b.slotId, b.reason));
+        return Response.json(await store.cancelSlot(kb, b.slotId, b.reason));
       case "send_draft":
-        return Response.json(store.sendDraft(op, b.messageId, b.text));
+        return Response.json(await store.sendDraft(op, b.messageId, b.text));
       case "answer_question":
-        return Response.json(store.answerQuestion(op, b.questionId, b.answer, b.mode, b.expiresAt));
+        return Response.json(await store.answerQuestion(op, b.questionId, b.answer, b.mode, b.expiresAt));
       case "assign_followup":
-        return Response.json(store.updateFollowUp(op, b.followUpId, { owner: b.owner }));
+        return Response.json(await store.updateFollowUp(op, b.followUpId, { owner: b.owner }));
       case "close_followup":
-        return Response.json(store.updateFollowUp(op, b.followUpId, { status: "done" }));
+        return Response.json(await store.updateFollowUp(op, b.followUpId, { status: "done" }));
     }
   } catch (e) {
     return Response.json({ error: e instanceof Error ? e.message : String(e) }, { status: 400 });

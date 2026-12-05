@@ -1,29 +1,41 @@
 "use client";
 
-// Owner screen: "the whole Saturday on one screen at 8 pm". Phone-first (owner is by the river).
-// Every number is counted from real events in the store. No data → "—".
+// Owner screen: the whole Saturday on one phone screen at 8 pm.
+// Every number is counted from real events in the store. Orange = needs you. Dashed = unknown.
 import { useCallback, useEffect, useState } from "react";
 import type { dashboard, Stage } from "@/lib/store";
 import type { Settings } from "./types";
-import { Badge, Btn, OperatorNav, Section, Sim, post, useOperator } from "./ui";
+import { Btn, Pill, SeatDots, Section, Sim, TopBar, Unknown, post, slotTime, time, useOperator } from "./ui";
 
-type Data = ReturnType<typeof dashboard> & {
+type Data = Awaited<ReturnType<typeof dashboard>> & {
+  storage: "redis" | "file" | "tmp";
   operator: { id: string; name: string };
   settings: Settings;
   activities: { id: string; name: string; last_checked: string | null }[];
 };
+type Act = (b: Record<string, unknown>) => Promise<void>;
 
-const STAGE_COLOR: Record<Stage, string> = {
-  enquiry: "gray",
-  qualified: "blue",
-  held: "amber",
-  confirmed: "green",
-  done: "green",
-  cancelled: "red",
-  lost: "red",
+const ON_RIVER: Stage[] = ["enquiry", "qualified", "held", "confirmed", "done"];
+const STAGE_LABEL: Record<Stage, string> = {
+  enquiry: "Asked",
+  qualified: "Ready to book",
+  held: "Seats held",
+  confirmed: "Confirmed",
+  done: "Done",
+  cancelled: "Cancelled",
+  lost: "Hold expired",
 };
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const n = (x: number | undefined) => (x === undefined ? "—" : x);
+const STAGE_TONE: Record<Stage, "muted" | "river" | "jacket" | "rapid" | "danger"> = {
+  enquiry: "muted",
+  qualified: "muted",
+  held: "river",
+  confirmed: "rapid",
+  done: "rapid",
+  cancelled: "danger",
+  lost: "danger",
+};
+const today = () => new Date().toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" });
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export default function Operator() {
   const [op, ops, choose] = useOperator();
@@ -43,7 +55,7 @@ export default function Operator() {
     return () => clearInterval(t);
   }, [load]);
 
-  const act = async (body: Record<string, unknown>) => {
+  const act: Act = async (body) => {
     setErr(null);
     try {
       await post("/api/operator/action", { operatorId: op, ...body });
@@ -53,308 +65,393 @@ export default function Operator() {
     }
   };
 
-  if (!data || !op) return <p className="p-6">Loading…</p>;
+  if (!data || !op)
+    return (
+      <>
+        <TopBar op={op} ops={ops} choose={choose} here="today" />
+        <p className="p-6 text-silt">Loading today…</p>
+      </>
+    );
 
+  const slotOf = (slotId: string) => data.slots.find((x) => x.id === slotId);
+  const activityName = (id?: string) => data.activities.find((a) => a.id === id)?.name ?? id ?? "";
   const slotName = (slotId: string) => {
-    const s = data.slots.find((x) => x.id === slotId);
-    const a = data.activities.find((x) => x.id === s?.activity_id);
-    return s ? `${a?.name ?? s.activity_id} · ${s.start.replace("T", " ")}` : slotId;
+    const s = slotOf(slotId);
+    return s ? `${activityName(s.activity_id)}, ${slotTime(s.start)}` : slotId;
   };
   const customerName = (id: string) => data.customers.find((c) => c.id === id)?.name ?? id;
   const nyn = data.needsYouNow;
   const nynCount = nyn.followUps.length + nyn.questionGroups.length + nyn.expiringHolds.length + nyn.drafts.length;
+  const c = data.counts;
 
   return (
-    <main className="mx-auto max-w-6xl space-y-4 bg-gray-50 p-3 md:p-6">
-      <header className="space-y-2">
-        <h1 className="text-xl font-bold">{data.operator.name}: today</h1>
-        <OperatorNav op={op} ops={ops} choose={choose} here="dashboard" />
-        {err && <p className="rounded bg-red-100 p-2 text-sm text-red-800">{err}</p>}
-      </header>
+    <>
+      <TopBar op={op} ops={ops} choose={choose} here="today" />
+      <main className="mx-auto w-full max-w-6xl space-y-8 px-4 py-6">
+        <header>
+          <p className="text-sm text-silt">{data.operator.name}</p>
+          <h1 className="font-display text-4xl font-bold leading-tight md:text-5xl">{today()}</h1>
+          <p className="mt-1 max-w-prose text-silt">
+            {plural(c.calls, "call")}, {plural(c.chats, "chat")} and {plural(c.ai_replies, "AI reply", "AI replies")} so far.
+            {c.blocked_replies > 0 && (
+              <span className="text-jacket"> {plural(c.blocked_replies, "reply was", "replies were")} stopped by the safety check.</span>
+            )}
+          </p>
+          {data.storage === "tmp" && (
+            <p className="mt-3 rounded-md border border-dashed border-jacket bg-jacket-wash px-3 py-2 text-sm">
+              This deployment isn&apos;t saving data between visits. Connect Upstash Redis in Vercel (see docs/DEPLOY.md).
+            </p>
+          )}
+          {err && <p className="mt-3 rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">{err}</p>}
+        </header>
 
-      {/* Counts + funnel */}
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
-        {[
-          ["Calls", data.counts.calls],
-          ["Chats", data.counts.chats],
-          ["AI replies", data.counts.ai_replies],
-          ["Replies blocked by safety check", data.counts.blocked_replies],
-        ].map(([label, v]) => (
-          <div key={label} className="rounded-xl border bg-white p-3">
-            <div className="text-2xl font-bold">{n(v as number)}</div>
-            <div className="text-xs text-gray-600">{label}</div>
-          </div>
-        ))}
-      </div>
-      <Section title="Funnel">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
-          {(Object.keys(data.funnel) as Stage[]).map((s, i) => (
-            <span key={s} className="flex items-center gap-1">
-              {i > 0 && i < 5 && <span className="text-gray-400">→</span>}
-              {i === 5 && <span className="ml-2 text-gray-400">|</span>}
-              <Badge color={STAGE_COLOR[s]}>
-                {s} {data.funnel[s]}
-              </Badge>
-            </span>
-          ))}
-        </div>
-        <p className="mt-1 text-xs text-gray-500">lost = seats were held but the hold expired without confirmation</p>
-      </Section>
-
-      {/* Needs you now */}
-      <Section title={`⚠ Needs you now (${nynCount})`} tone={nynCount ? "alert" : undefined}>
-        {nynCount === 0 && <p className="text-sm text-gray-600">Nothing needs you right now.</p>}
-        <div className="space-y-3">
-          {nyn.followUps.map((f) => (
-            <div key={f.id} className="rounded border bg-white p-2 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge color={f.urgency === "urgent" ? "red" : "amber"}>{f.urgency}</Badge>
-                <Badge>{f.kind.replace("_", " ")}</Badge>
-                <b>{customerName(f.customerId)}</b>
-                <span className="text-gray-500">{time(f.createdAt)}</span>
-              </div>
-              <p className="my-1">{f.reason}</p>
-              <div className="flex flex-wrap items-center gap-2">
-                <select
-                  className="rounded border px-1 py-0.5"
-                  value={f.owner ?? ""}
-                  onChange={(e) => act({ action: "assign_followup", followUpId: f.id, owner: e.target.value || null })}
-                >
-                  <option value="">Unassigned</option>
-                  {data.settings.staff.map((s) => (
-                    <option key={s.name}>{s.name}</option>
-                  ))}
-                </select>
-                <Btn onClick={() => act({ action: "close_followup", followUpId: f.id })}>Done</Btn>
-              </div>
-            </div>
-          ))}
-
-          {nyn.questionGroups.map((g) => (
-            <QuestionGroup key={g.questions[0].id} g={g} customerName={customerName} act={act} />
-          ))}
-
-          {nyn.expiringHolds.map((h) => (
-            <div key={h.id} className="flex flex-wrap items-center gap-2 rounded border bg-white p-2 text-sm">
-              <Badge color="amber">hold expiring</Badge>
-              <b>{customerName(h.customerId)}</b> {h.seats} seats · {slotName(h.slotId)} · expires {h.expiresAt && time(h.expiresAt)}
-              <Btn kind="primary" onClick={() => act({ action: "confirm_hold", holdId: h.id })}>
-                Deposit paid → confirm
-              </Btn>
-              <Sim />
-            </div>
-          ))}
-
-          {nyn.drafts.map((m) => (
-            <Draft key={m.id} m={m} customerName={customerName} act={act} />
-          ))}
-        </div>
-      </Section>
-
-      <div className="grid gap-4 md:grid-cols-2">
-        {/* Slots */}
-        <Section title="Slots & seats (live)">
-          {data.slots.length === 0 && <p className="text-sm text-gray-500">No slots yet. Add them under Listings.</p>}
-          <div className="space-y-2">
-            {data.slots.map((s) => (
-              <div key={s.id} className="rounded border p-2 text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <b>{slotName(s.id)}</b>
-                  {s.status === "cancelled" ? (
-                    <Badge color="red">cancelled{s.cancel_reason ? `: ${s.cancel_reason}` : ""}</Badge>
-                  ) : (
-                    <Badge color={s.seats_left ? "green" : "red"}>{s.seats_left} seats left</Badge>
-                  )}
-                </div>
-                {s.status === "open" && (
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    <Btn
-                      onClick={() => {
-                        const seats = Number(prompt("Seats booked on Bucketlistt / another app?", "1"));
-                        if (seats > 0) act({ action: "external_booking", slotId: s.id, seats });
-                      }}
-                    >
-                      + Booking from Bucketlistt
-                    </Btn>
-                    <Sim />
-                    <Btn
-                      kind="danger"
-                      onClick={() => {
-                        const reason = prompt("Why is this slot cancelled? (customers will see this)");
-                        if (reason !== null) act({ action: "cancel_slot", slotId: s.id, reason });
-                      }}
-                    >
-                      Cancel slot → reschedule everyone
-                    </Btn>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </Section>
-
-        {/* Holds = what was promised */}
-        <Section title="Promised: held & confirmed seats">
-          {data.holds.length === 0 && <p className="text-sm text-gray-500">—</p>}
-          <div className="space-y-1">
-            {data.holds.map((h) => (
-              <div key={h.id} className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge color={h.state === "confirmed" ? "green" : h.state === "held" ? "amber" : "red"}>
-                  {h.state.replace("_", " ")}
-                </Badge>
-                <b>{customerName(h.customerId)}</b> {h.seats} · {slotName(h.slotId)}
-                {h.state === "held" && (
-                  <>
-                    <span className="text-gray-500">until {h.expiresAt && time(h.expiresAt)}</span>
-                    <Btn onClick={() => act({ action: "confirm_hold", holdId: h.id })}>Confirm</Btn>
-                    <Btn onClick={() => act({ action: "release_hold", holdId: h.id })}>Release</Btn>
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-        </Section>
-      </div>
-
-      {/* Customers */}
-      <Section title={`Customers (${data.customers.length})`}>
-        {data.customers.length === 0 && <p className="text-sm text-gray-500">—</p>}
-        <div className="space-y-2">
-          {data.customers.map((c) => {
-            const enq = data.enquiries.find((e) => e.customerId === c.id);
-            const msgs = data.outbox.filter((m) => m.customerId === c.id);
-            return (
-              <details key={c.id} className="rounded border p-2 text-sm">
-                <summary className="flex cursor-pointer flex-wrap items-center gap-2">
-                  <Badge color={STAGE_COLOR[c.stage]}>{c.stage}</Badge>
-                  <b>{c.name ?? c.id}</b>
-                  {enq && <Badge>{enq.channel === "voice" ? "📞 call" : "💬 chat"}</Badge>}
-                  <span className="text-gray-600">
-                    {[c.profile.activity_id, c.profile.date, c.profile.group_size && `group ${c.profile.group_size}`]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </summary>
-                {c.history.length > 0 && (
-                  <div className="mt-2">
-                    <div className="text-xs font-semibold text-gray-500">Memory changes</div>
-                    <ul className="ml-4 list-disc">
-                      {c.history.map((h, i) => (
-                        <li key={i}>
-                          {h.field}: {JSON.stringify(h.from)} → {JSON.stringify(h.to)}{" "}
-                          <span className="text-gray-400">{time(h.at)}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {enq && (
-                  <div className="mt-2 space-y-1">
-                    <div className="text-xs font-semibold text-gray-500">Conversation</div>
-                    {enq.turns.map((t, i) => (
-                      <div key={i} className={t.role === "customer" ? "" : "ml-4 border-l-2 pl-2"}>
-                        <b>{t.role === "customer" ? "Customer" : "AI"}:</b> {t.text}
-                        {t.sources?.length ? (
-                          <div className="text-xs text-gray-500">Answered from: {t.sources.join(" · ")}</div>
-                        ) : t.role === "assistant" ? (
-                          <div className="text-xs text-gray-400">No operator facts used</div>
-                        ) : null}
-                        {t.flagged?.length ? <div className="text-xs text-red-600">Blocked: {t.flagged.join("; ")}</div> : null}
-                      </div>
-                    ))}
-                  </div>
-                )}
-                {msgs.length > 0 && (
-                  <div className="mt-2">
-                    <div className="text-xs font-semibold text-gray-500">
-                      WhatsApp <Sim />
+        <div className="grid gap-8 lg:grid-cols-[3fr_2fr]">
+          <Section title="Needs you" aside={nynCount ? plural(nynCount, "item") : undefined}>
+            {nynCount === 0 ? (
+              <p className="text-silt">Nothing needs you right now. The desk is handling it.</p>
+            ) : (
+              <ul className="space-y-3">
+                {nyn.followUps.map((f) => (
+                  <NeedRow key={f.id}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Pill tone={f.urgency === "urgent" ? "jacket" : "muted"}>{f.urgency === "urgent" ? "Urgent" : "Call back"}</Pill>
+                      <b>{customerName(f.customerId)}</b>
+                      <span className="text-sm text-silt">{time(f.createdAt)}</span>
+                      {f.kind === "blocked_reply" && <Pill tone="danger">Reply stopped</Pill>}
                     </div>
-                    {msgs.map((m) => (
-                      <div key={m.id}>
-                        <Badge color={m.status === "sent" ? "green" : "amber"}>{m.status}</Badge> {m.text}
+                    <p className="my-1.5">{f.reason}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="Who follows up"
+                        className="rounded-md border border-river/25 bg-white px-2 py-1 text-sm"
+                        value={f.owner ?? ""}
+                        onChange={(e) => act({ action: "assign_followup", followUpId: f.id, owner: e.target.value || null })}
+                      >
+                        <option value="">Nobody assigned</option>
+                        {data.settings.staff.map((s) => (
+                          <option key={s.name}>{s.name}</option>
+                        ))}
+                      </select>
+                      <Btn onClick={() => act({ action: "close_followup", followUpId: f.id })}>Mark done</Btn>
+                    </div>
+                  </NeedRow>
+                ))}
+                {nyn.questionGroups.map((g) => (
+                  <QuestionGroup key={g.questions[0].id} g={g} customerName={customerName} act={act} />
+                ))}
+                {nyn.expiringHolds.map((h) => (
+                  <NeedRow key={h.id}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Pill tone="jacket">Hold ends {h.expiresAt && time(h.expiresAt)}</Pill>
+                      <b>{customerName(h.customerId)}</b>
+                    </div>
+                    <p className="my-1.5">
+                      {plural(h.seats, "seat")} on {slotName(h.slotId)}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <Btn kind="act" onClick={() => act({ action: "confirm_hold", holdId: h.id })}>
+                        Deposit paid, confirm
+                      </Btn>
+                      <Sim />
+                    </div>
+                  </NeedRow>
+                ))}
+                {nyn.drafts.map((m) => (
+                  <Draft key={m.id} m={m} customerName={customerName} act={act} />
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <div className="space-y-8">
+            <Section title="How today went">
+              <ol className="relative flex justify-between" aria-label="Customers by stage">
+                <span className="absolute left-3 right-3 top-3 h-0.5 bg-river/20" aria-hidden />
+                {ON_RIVER.map((s) => (
+                  <li key={s} className="relative flex w-16 flex-col items-center text-center">
+                    <span className={`z-10 h-6 w-6 rounded-full border-2 ${data.funnel[s] ? "border-river bg-river" : "border-river/30 bg-glacier"}`} />
+                    <span className="num mt-1 text-2xl font-bold">{data.funnel[s]}</span>
+                    <span className="text-xs leading-tight text-silt">{STAGE_LABEL[s]}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-3 text-sm text-silt">
+                Off the river: <span className="num">{data.funnel.cancelled}</span> cancelled,{" "}
+                <span className="num">{data.funnel.lost}</span> hold expired without a deposit.
+              </p>
+            </Section>
+
+            <Section title="Slots and seats">
+              {data.slots.length === 0 ? (
+                <p className="text-silt">
+                  No slots yet. <a className="underline" href={`/operator/listings?op=${op}`}>Add them in Listings</a>.
+                </p>
+              ) : (
+                <ul className="divide-y divide-mist">
+                  {data.slots.map((s) => (
+                    <li key={s.id} className="py-2.5">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span>
+                          <span className="num font-semibold">{slotTime(s.start)}</span>{" "}
+                          <span className="text-silt">{activityName(s.activity_id)}</span>
+                        </span>
+                        {s.status === "cancelled" ? (
+                          <Pill tone="danger">Cancelled{s.cancel_reason ? `: ${s.cancel_reason}` : ""}</Pill>
+                        ) : (
+                          <span className="num text-sm">{s.seats_left} free</span>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
-              </details>
-            );
-          })}
+                      {s.status === "open" && (
+                        <>
+                          <div className="my-1.5">
+                            <SeatDots capacity={s.capacity} left={s.seats_left} />
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Btn
+                              onClick={() => {
+                                const seats = Number(prompt("How many seats were booked on Bucketlistt or another app?", "1"));
+                                if (seats > 0) act({ action: "external_booking", slotId: s.id, seats });
+                              }}
+                            >
+                              Add outside booking
+                            </Btn>
+                            <Sim />
+                            <Btn
+                              kind="danger"
+                              onClick={() => {
+                                const reason = prompt("Why is this slot cancelled? Customers will see this.");
+                                if (reason !== null) act({ action: "cancel_slot", slotId: s.id, reason });
+                              }}
+                            >
+                              Cancel and reschedule
+                            </Btn>
+                          </div>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          </div>
         </div>
-      </Section>
 
-      {data.answered.length > 0 && (
-        <Section title="Answered questions">
-          {data.answered.map((q) => (
-            <div key={q.id} className="text-sm">
-              <Badge color={q.mode === "teach" ? "green" : "gray"}>{q.mode === "teach" ? "AI learned" : "this customer only"}</Badge>{" "}
-              “{q.question}” → {q.answer} {q.expiresAt && <span className="text-gray-500">(until {q.expiresAt.slice(0, 10)})</span>}
-            </div>
-          ))}
+        <Section title="What the desk promised" aside={data.holds.length ? plural(data.holds.length, "hold") : undefined}>
+          {data.holds.length === 0 ? (
+            <p className="text-silt">No seats held yet.</p>
+          ) : (
+            <ul className="divide-y divide-mist">
+              {data.holds.map((h) => (
+                <li key={h.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
+                  <Pill tone={h.state === "confirmed" ? "rapid" : h.state === "held" ? "river" : "danger"}>
+                    {{ held: "Held", confirmed: "Confirmed", released: "Released", slot_cancelled: "Slot cancelled", expired: "Expired" }[h.state]}
+                  </Pill>
+                  <b>{customerName(h.customerId)}</b>
+                  <span>
+                    {plural(h.seats, "seat")}, {slotName(h.slotId)}
+                  </span>
+                  {h.state === "held" && (
+                    <span className="ml-auto flex items-center gap-2">
+                      <span className="text-sm text-silt">until {h.expiresAt && time(h.expiresAt)}</span>
+                      <Btn onClick={() => act({ action: "confirm_hold", holdId: h.id })}>Confirm</Btn>
+                      <Btn onClick={() => act({ action: "release_hold", holdId: h.id })}>Release</Btn>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
         </Section>
-      )}
 
-      <Section title="Listings last checked">
-        <div className="flex flex-wrap gap-2 text-sm">
-          {data.activities.length === 0 && <span className="text-gray-500">No listings yet.</span>}
-          {data.activities.map((a) => (
-            <Badge key={a.id} color={a.last_checked ? "gray" : "amber"}>
-              {a.name}: {a.last_checked ?? "never checked"}
-            </Badge>
-          ))}
+        <Section title="Customers" aside={data.customers.length ? plural(data.customers.length, "person", "people") : undefined}>
+          {data.customers.length === 0 ? (
+            <p className="text-silt">Nobody has called or messaged yet.</p>
+          ) : (
+            <ul className="divide-y divide-mist">
+              {data.customers.map((cu) => (
+                <CustomerRow key={cu.id} cu={cu} data={data} activityName={activityName} />
+              ))}
+            </ul>
+          )}
+        </Section>
+
+        {data.answered.length > 0 && (
+          <Section title="Questions you answered">
+            <ul className="space-y-2">
+              {data.answered.map((q) => (
+                <li key={q.id}>
+                  <Pill tone={q.mode === "teach" ? "rapid" : "muted"}>{q.mode === "teach" ? "Desk learned this" : "One customer"}</Pill>{" "}
+                  “{q.question}”: {q.answer}
+                  {q.expiresAt && <span className="text-sm text-silt"> (until {q.expiresAt.slice(0, 10)})</span>}
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+
+        <Section title="Listings last checked by you">
+          {data.activities.length === 0 ? (
+            <p className="text-silt">
+              No listings yet. <a className="underline" href={`/operator/listings?op=${op}`}>Add your first one</a>.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-2">
+              {data.activities.map((a) => (
+                <li key={a.id}>
+                  {a.name}: {a.last_checked ? <span className="num">{a.last_checked}</span> : <Unknown label="never" />}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      </main>
+    </>
+  );
+}
+
+function NeedRow({ children }: { children: React.ReactNode }) {
+  return <li className="rounded-r-md border-l-4 border-jacket bg-white px-3 py-2.5">{children}</li>;
+}
+
+type Customer = Data["customers"][number];
+function CustomerRow({ cu, data, activityName }: { cu: Customer; data: Data; activityName: (id?: string) => string }) {
+  const enq = data.enquiries.find((e) => e.customerId === cu.id);
+  const msgs = data.outbox.filter((m) => m.customerId === cu.id);
+  const p = cu.profile;
+  return (
+    <li>
+      <details className="group py-2.5">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2">
+          <Pill tone={STAGE_TONE[cu.stage]}>{STAGE_LABEL[cu.stage]}</Pill>
+          <b>{cu.name ?? cu.id}</b>
+          {enq && <span className="text-sm text-silt">{enq.channel === "voice" ? "called" : "chatted"}</span>}
+          <span className="text-sm">
+            {p.activity_id && activityName(p.activity_id)}
+            {p.date && `, ${p.date}`}
+            {p.group_size ? `, group of ${p.group_size}` : ""}
+          </span>
+          <span className="ml-auto text-sm text-silt group-open:hidden">Show</span>
+        </summary>
+        <div className="mt-2 space-y-3 border-l-2 border-mist pl-3">
+          {cu.history.length > 0 && (
+            <div>
+              <h3 className="text-sm font-semibold">What changed</h3>
+              <ul className="text-sm">
+                {cu.history.map((h, i) => (
+                  <li key={i}>
+                    {h.field.replace("_", " ")}: {JSON.stringify(h.from)} to {JSON.stringify(h.to)}{" "}
+                    <span className="text-silt">{time(h.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {enq && (
+            <div>
+              <h3 className="text-sm font-semibold">Conversation</h3>
+              <ul className="space-y-1.5 text-sm">
+                {enq.turns.map((t, i) => (
+                  <li key={i} className={t.role === "assistant" ? "pl-4" : ""}>
+                    <b>{t.role === "customer" ? "Customer" : "Desk"}:</b> {t.text}
+                    {t.role === "assistant" && (
+                      <div className="text-xs text-silt">
+                        {t.sources?.length ? `Answered from ${t.sources.join(", ")}` : "No listing facts used"}
+                      </div>
+                    )}
+                    {t.flagged?.length ? <div className="text-xs text-danger">Stopped: {t.flagged.join("; ")}</div> : null}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {msgs.length > 0 && (
+            <div>
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                WhatsApp <Sim />
+              </h3>
+              <ul className="space-y-1 text-sm">
+                {msgs.map((m) => (
+                  <li key={m.id}>
+                    <Pill tone={m.status === "sent" ? "rapid" : "jacket"}>{m.status === "sent" ? "Sent" : "Draft"}</Pill> {m.text}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
-      </Section>
-    </main>
+      </details>
+    </li>
   );
 }
 
 type Group = Data["needsYouNow"]["questionGroups"][number];
-function QuestionGroup({ g, customerName, act }: { g: Group; customerName: (id: string) => string; act: (b: Record<string, unknown>) => Promise<void> }) {
+function QuestionGroup({ g, customerName, act }: { g: Group; customerName: (id: string) => string; act: Act }) {
   const [answer, setAnswer] = useState("");
   const [expires, setExpires] = useState("");
   const q = g.questions[0];
   const send = (mode: "customer_only" | "teach") =>
-    act({ action: "answer_question", questionId: q.id, answer, mode, expiresAt: mode === "teach" && expires ? `${expires}T23:59:59` : null }).then(() =>
-      setAnswer(""),
-    );
+    act({
+      action: "answer_question",
+      questionId: q.id,
+      answer,
+      mode,
+      expiresAt: mode === "teach" && expires ? `${expires}T23:59:59` : null,
+    }).then(() => setAnswer(""));
   return (
-    <div className="rounded border bg-white p-2 text-sm">
+    <NeedRow>
       <div className="flex flex-wrap items-center gap-2">
-        <Badge color="blue">AI didn&apos;t know</Badge>
-        <b>“{g.key}”</b>
-        {g.count > 1 && <Badge color="amber">asked {g.count}×</Badge>}
-        <span className="text-gray-500">by {g.customers.map(customerName).join(", ")}</span>
+        <Pill tone="jacket">{g.count > 1 ? `Asked ${g.count} times` : "Desk didn't know"}</Pill>
+        <span className="text-sm text-silt">from {g.customers.map(customerName).join(", ")}</span>
       </div>
-      <textarea className="mt-1 w-full rounded border p-1" rows={2} placeholder="Your answer…" value={answer} onChange={(e) => setAnswer(e.target.value)} />
-      <div className="flex flex-wrap items-center gap-2">
+      <p className="my-1.5 font-medium">“{g.key}”</p>
+      <textarea
+        aria-label="Your answer"
+        className="w-full rounded-md border border-river/25 p-2 text-sm"
+        rows={2}
+        placeholder="Type your answer…"
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+      />
+      <div className="mt-1.5 flex flex-wrap items-center gap-2">
         <Btn disabled={!answer.trim()} onClick={() => send("customer_only")}>
-          Reply to {g.count > 1 ? "first customer" : "this customer"} only
+          {g.count > 1 ? "Reply to the first customer" : "Reply to this customer"}
         </Btn>
         <Btn kind="primary" disabled={!answer.trim()} onClick={() => send("teach")}>
-          Reply to all {g.count} + teach the AI
+          {g.count > 1 ? `Reply to all ${g.count} and teach the desk` : "Reply and teach the desk"}
         </Btn>
-        <label className="text-xs text-gray-600">
-          AI stops using it after (optional):{" "}
-          <input type="date" className="rounded border px-1" value={expires} onChange={(e) => setExpires(e.target.value)} />
-        </label>
         <Sim />
       </div>
-    </div>
+      <label className="mt-1.5 block text-xs text-silt">
+        Desk stops using this answer after (optional){" "}
+        <input type="date" className="rounded border border-river/25 px-1" value={expires} onChange={(e) => setExpires(e.target.value)} />
+      </label>
+    </NeedRow>
   );
 }
 
 type Msg = Data["outbox"][number];
-function Draft({ m, customerName, act }: { m: Msg; customerName: (id: string) => string; act: (b: Record<string, unknown>) => Promise<void> }) {
+function Draft({ m, customerName, act }: { m: Msg; customerName: (id: string) => string; act: Act }) {
   const [text, setText] = useState(m.text);
   return (
-    <div className="rounded border bg-white p-2 text-sm">
-      <div className="flex items-center gap-2">
-        <Badge color="amber">draft</Badge> to <b>{customerName(m.customerId)}</b> · {m.reason}
+    <NeedRow>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill tone="jacket">Draft to send</Pill>
+        <b>{customerName(m.customerId)}</b>
+        <span className="text-sm text-silt">{m.reason}</span>
       </div>
-      <textarea className="mt-1 w-full rounded border p-1" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
-      <Btn kind="primary" onClick={() => act({ action: "send_draft", messageId: m.id, text })}>
-        Send on WhatsApp
-      </Btn>{" "}
-      <Sim />
-    </div>
+      <textarea
+        aria-label="Message"
+        className="mt-1.5 w-full rounded-md border border-river/25 p-2 text-sm"
+        rows={3}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <div className="mt-1.5 flex items-center gap-2">
+        <Btn kind="act" onClick={() => act({ action: "send_draft", messageId: m.id, text })}>
+          Send on WhatsApp
+        </Btn>
+        <Sim />
+      </div>
+    </NeedRow>
   );
 }

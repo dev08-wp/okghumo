@@ -65,6 +65,8 @@
 
 Env for tests/smoke runs: `STORE_FILE` (runtime store path), `KB_DIR` (operators folder).
 
+Storage (`src/lib/storage.ts`): Upstash Redis when its env vars are set (Vercel), JSON files locally, `/tmp` on Vercel without Redis (not persistent; the owner screen warns). `src/proxy.ts` asks for `SITE_PASSWORD` on every route when it's set. Voice: `/api/voice` (which engine), `/api/voice/stt` (ElevenLabs Scribe), `/api/voice/tts` (ElevenLabs TTS); the call UI is `src/components/CallPanel.tsx`.
+
 ## Secrets
-- `ANTHROPIC_API_KEY` only in `.env.local` / Vercel env. Never in `src/app/**/page.tsx` or any `"use client"` file.
+- All keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, Redis tokens) only in `.env.local` / Vercel env; full list in `.env.example`. Never in `src/app/**/page.tsx` or any `"use client"` file.
 - Check before every deploy: `grep -rn "sk-ant" src/ public/` → must be empty.

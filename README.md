@@ -22,10 +22,13 @@ An assistant (chat + voice, Hinglish) that answers enquiries **only from the ope
 ## Run it
 ```bash
 npm install
-cp .env.example .env.local   # then put your ANTHROPIC_API_KEY in .env.local
+cp .env.example .env.local   # then add a free GEMINI_API_KEY (see docs/DEPLOY.md)
 npm run dev                  # http://localhost:3000  and  /operator
 npm test
+npm run eval                 # test questions against the running app
 ```
+
+Deploying a test copy on Vercel: [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Team workflow
 - `main` is always demo-able. Work on branches, open small PRs.

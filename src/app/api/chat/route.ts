@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { loadOperator } from "@/lib/kb/load";
 import { chat } from "@/lib/ai/agent";
+import { LLMBusyError } from "@/lib/ai/llm";
 
 const Body = z.object({
   operatorId: z.string(),
@@ -20,13 +21,18 @@ export async function POST(request: Request) {
   const { operatorId, ...rest } = parsed.data;
   let kb;
   try {
-    kb = loadOperator(operatorId);
+    kb = await loadOperator(operatorId);
   } catch {
     return Response.json({ error: "unknown operator" }, { status: 404 });
   }
   try {
     return Response.json(await chat({ kb, ...rest }));
   } catch (e) {
+    if (e instanceof LLMBusyError)
+      return Response.json(
+        { error: "busy", reply: "Sorry, our assistant is busy right now. Please try again in a minute.", sources: [], flagged: [] },
+        { status: 429 },
+      );
     console.error(e);
     return Response.json({ error: "assistant unavailable" }, { status: 500 });
   }

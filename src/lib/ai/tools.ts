@@ -1,4 +1,4 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import type { ToolSpec } from "./llm/types";
 import type { OperatorKB } from "../kb/types";
 import { checkGroup, type Person } from "../rules/eligibility";
 import { checkOffers } from "../rules/offers";
@@ -13,16 +13,16 @@ const NULL_NOTE = "Any null value means the operator has NOT provided it. Say yo
 
 const nullable = (type: string) => ({ type: [type, "null"] });
 
-type ToolDef = Anthropic.Beta.Messages.BetaTool;
+type ToolDef = { name: string; description: string; input_schema: Record<string, unknown> };
 
-const obj = (properties: Record<string, unknown>): ToolDef["input_schema"] => ({
+const obj = (properties: Record<string, unknown>): Record<string, unknown> => ({
   type: "object",
   properties,
   required: Object.keys(properties),
   additionalProperties: false,
 });
 
-export const TOOLS: ToolDef[] = [
+const DEFS: ToolDef[] = [
   {
     name: "get_operator_info",
     description: "Operator name, location, languages, office hours, and what callback time may be promised.",
@@ -131,7 +131,9 @@ export const TOOLS: ToolDef[] = [
       urgency: { type: "string", enum: ["low", "normal", "urgent"] },
     }),
   },
-].map((t) => ({ ...t, strict: true }));
+];
+
+export const TOOLS: ToolSpec[] = DEFS.map((t) => ({ name: t.name, description: t.description, schema: t.input_schema }));
 
 export interface ToolCtx {
   kb: OperatorKB;
@@ -143,7 +145,7 @@ export interface ToolCtx {
 
 type Input = Record<string, unknown>;
 
-export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
+export async function runTool(name: string, input: Input, ctx: ToolCtx): Promise<unknown> {
   const { kb, customerId, preview } = ctx;
   const opId = kb.operator.id;
   const activity = (id: unknown) => kb.activities.find((a) => a.id === id);
@@ -187,7 +189,11 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
     case "check_eligibility": {
       const a = activity(input.activity_id);
       if (!a) return badActivity;
-      const people = (input.people as Person[]) ?? [];
+      const people: Person[] = ((input.people as Partial<Person>[]) ?? []).map((p) => ({
+        age: typeof p?.age === "number" ? p.age : null,
+        weight_kg: typeof p?.weight_kg === "number" ? p.weight_kg : null,
+        conditions: Array.isArray(p?.conditions) ? p.conditions.map(String) : [],
+      }));
       if (!people.length) return { error: "pass at least one person" };
       return { activity: a.name, ...checkGroup(a.rules, people) };
     }
@@ -197,9 +203,9 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
       if (!a) return badActivity;
       const date = String(input.date);
       const size = Number(input.group_size);
-      const slots = kb.slots
-        .filter((s) => s.activity_id === a.id && s.start.startsWith(date))
-        .map((s) => ({ slot_id: s.id, start: s.start, ...store.slotLive(opId, s) }));
+      const slots = [];
+      for (const s of kb.slots.filter((x) => x.activity_id === a.id && x.start.startsWith(date)))
+        slots.push({ slot_id: s.id, start: s.start, ...(await store.slotLive(opId, s)) });
       return {
         activity: a.name,
         date,
@@ -232,7 +238,7 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
       const expiry = kb.settings.hold_expiry_min;
       if (expiry === null) return { ok: false, reason: "owner has not enabled holds; take details, team will confirm" };
       if (preview) return { ok: true, preview: true, status: "HELD_NOT_CONFIRMED", expires_in_min: expiry };
-      const r = store.createHold(opId, slot, customerId, Number(input.seats), expiry);
+      const r = await store.createHold(opId, slot, customerId, Number(input.seats), expiry);
       return r.ok
         ? {
             ok: true,
@@ -247,7 +253,7 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
 
     case "release_hold":
       if (preview) return { ok: true, preview: true };
-      return store.releaseCustomerHold(opId, customerId, String(input.slot_id));
+      return await store.releaseCustomerHold(opId, customerId, String(input.slot_id));
 
     case "get_policy": {
       const topic = input.topic as keyof OperatorKB["policies"];
@@ -259,7 +265,7 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
       const today = new Date().toISOString().slice(0, 10);
       const all = [
         ...kb.faq.filter((f) => !f.expires_at || f.expires_at >= today),
-        ...store.taughtAnswers(opId).map((q) => ({ q: q.question, a: q.answer!, approved_by: "owner" })),
+        ...(await store.taughtAnswers(opId)).map((q) => ({ q: q.question, a: q.answer!, approved_by: "owner" })),
       ];
       const hits = all.filter((f) => words.some((w) => f.q.toLowerCase().includes(w)));
       return { results: hits.slice(0, 5), _note: hits.length ? undefined : "No approved answer. Log an open question." };
@@ -269,12 +275,12 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
       const patch: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(input)) if (v !== null) patch[k] = v;
       if (preview) return { saved: true, preview: true };
-      const c = store.updateCustomer(opId, customerId, patch);
+      const c = await store.updateCustomer(opId, customerId, patch);
       return { saved: true, profile: c.profile, name: c.name };
     }
 
     case "log_open_question":
-      if (!preview) store.addOpenQuestion(opId, customerId, String(input.question));
+      if (!preview) await store.addOpenQuestion(opId, customerId, String(input.question));
       return { logged: true, tell_customer: "The owner will reply to them (on WhatsApp)." };
 
     case "request_human": {
@@ -282,8 +288,8 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
       if (!preview) {
         // [SIMULATED] warm transfer: staff are busy in the demo, so it becomes a callback task
         // with the full summary + a WhatsApp recap to the customer. Never silence.
-        store.addFollowUp(opId, customerId, ctx.channel === "voice" ? "callback" : "handover", summary, input.urgency as "low" | "normal" | "urgent");
-        store.addOutbox(
+        await store.addFollowUp(opId, customerId, ctx.channel === "voice" ? "callback" : "handover", summary, input.urgency as "low" | "normal" | "urgent");
+        await store.addOutbox(
           opId,
           customerId,
           `Thanks for contacting ${kb.operator.name}. We've noted: "${summary}". A person from our team will get back to you${kb.settings.callback_promise ? ` ${kb.settings.callback_promise}` : ""}.`,

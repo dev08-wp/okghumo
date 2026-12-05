@@ -1,21 +1,51 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
+/*
+ * OkGhumo AI Desk: "evening river log".
+ * river   = ink, structure          rapid  = ok / confirmed
+ * glacier = page                     silt   = secondary text
+ * jacket  = ONLY things that need the owner (life-jacket orange means "act")
+ * Dashed outline anywhere = not decided / unknown.
+ */
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-river: #0e3b43;
+  --color-river-soft: #24555d;
+  --color-glacier: #e8f1ef;
+  --color-mist: #d3e3df;
+  --color-rapid: #2f8f83;
+  --color-silt: #5f7470;
+  --color-jacket: #f26a1b;
+  --color-jacket-wash: #fff1e8;
+  --color-danger: #b3261e;
+  --font-sans: var(--font-hind), system-ui, sans-serif;
+  --font-display: var(--font-archivo), var(--font-hind), sans-serif;
 }
-
-/* Light only for now: the operator screens use white cards. TODO(member 5): dark theme. */
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-glacier);
+  color: var(--color-river);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-jacket);
+  outline-offset: 2px;
+}
+
+.num {
+  font-family: var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Listening pulse on the call button: answers the caller's tap, nothing else moves. */
+@keyframes listen {
+  0% { box-shadow: 0 0 0 0 rgb(242 106 27 / 0.45); }
+  100% { box-shadow: 0 0 0 22px rgb(242 106 27 / 0); }
+}
+.listening {
+  animation: listen 1.2s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .listening { animation: none; }
 }

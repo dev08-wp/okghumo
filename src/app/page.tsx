@@ -1,21 +1,23 @@
 "use client";
 
-// Customer view v0: chat, or a typed "call" [SIMULATED] (real voice: Member 3, Web Speech API first).
-// Right side shows the customer's WhatsApp [SIMULATED]: owner replies and recaps land here.
+// Customer view: call or chat with the desk as a customer would.
+// Right side is the customer's WhatsApp (simulated): owner replies, recaps and reschedules land there.
 import { useCallback, useEffect, useState } from "react";
-import { Badge, Sim, useOperator } from "./operator/ui";
+import { CallPanel, type CallMsg } from "@/components/CallPanel";
+import { Sim, TopBar, useOperator } from "./operator/ui";
 
-type Msg = { role: "user" | "assistant"; content: string; sources?: string[] };
-type Wa = { id: string; text: string; status: string; customerId: string };
+type Wa = { id: string; text: string; status: string; customerId: string; createdAt?: string };
 
 export default function Home() {
   const [op, ops, choose] = useOperator();
   const [customerId, setCustomerId] = useState("demo-customer-1");
-  const [channel, setChannel] = useState<"chat" | "voice">("chat");
-  const [messages, setMessages] = useState<Msg[]>([]);
+  const [mode, setMode] = useState<"call" | "chat">("call");
+  const [messages, setMessages] = useState<CallMsg[]>([]);
   const [whatsapp, setWhatsapp] = useState<Wa[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [callKey, setCallKey] = useState(0);
+  const opName = ops.find((o) => o.id === op)?.name ?? "the operator";
 
   const loadWa = useCallback(() => {
     if (!op) return;
@@ -29,13 +31,8 @@ export default function Home() {
     return () => clearInterval(t);
   }, [loadWa]);
 
-  async function send() {
-    if (!input.trim() || busy || !op) return;
-    const next: Msg[] = [...messages, { role: "user", content: input.trim() }];
-    setMessages(next);
-    setInput("");
-    setBusy(true);
-    try {
+  const ask = useCallback(
+    async (msgs: CallMsg[], channel: "chat" | "voice"): Promise<CallMsg> => {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -43,96 +40,147 @@ export default function Home() {
           operatorId: op,
           customerId,
           channel,
-          messages: next.map(({ role, content }) => ({ role, content })),
+          // The call's fixed greeting is shown to the caller but isn't part of the model conversation.
+          messages: msgs.filter((m, i) => !(i === 0 && m.role === "assistant")).map(({ role, content }) => ({ role, content })),
         }),
       });
       const data = await res.json();
-      setMessages([...next, { role: "assistant", content: data.reply ?? "Error: " + JSON.stringify(data.error), sources: data.sources }]);
       loadWa();
+      if (!data.reply) throw new Error(typeof data.error === "string" ? data.error : "no reply");
+      return { role: "assistant", content: data.reply, sources: data.sources };
+    },
+    [op, customerId, loadWa],
+  );
+
+  async function sendChat() {
+    if (!input.trim() || busy || !op) return;
+    const next: CallMsg[] = [...messages, { role: "user", content: input.trim() }];
+    setMessages(next);
+    setInput("");
+    setBusy(true);
+    try {
+      setMessages([...next, await ask(next, "chat")]);
+    } catch (e) {
+      setMessages([...next, { role: "assistant", content: `The desk couldn't answer (${e instanceof Error ? e.message : e}).` }]);
     } finally {
       setBusy(false);
     }
   }
 
-  return (
-    <main className="mx-auto grid h-screen max-w-5xl gap-4 p-4 md:grid-cols-[2fr_1fr]">
-      <div className="flex min-h-0 flex-col gap-3">
-        <header className="flex flex-wrap items-center justify-between gap-2">
-          <h1 className="text-lg font-semibold">Customer view (CONCEPT demo)</h1>
-          <a className="text-sm underline" href={`/operator?op=${op ?? ""}`}>
-            Owner screen →
-          </a>
-        </header>
-        <div className="flex flex-wrap gap-3 text-sm">
-          <select className="rounded border px-2 py-1" value={op ?? ""} onChange={(e) => { choose(e.target.value); setMessages([]); }}>
-            {ops.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.name}
-              </option>
-            ))}
-          </select>
-          <label>
-            Customer id (same id = same memory):{" "}
-            <input
-              className="w-40 rounded border px-2 py-1"
-              value={customerId}
-              onChange={(e) => {
-                setCustomerId(e.target.value);
-                setMessages([]);
-              }}
-            />
-          </label>
-          <select className="rounded border px-2 py-1" value={channel} onChange={(e) => setChannel(e.target.value as "chat" | "voice")}>
-            <option value="chat">💬 Chat</option>
-            <option value="voice">📞 Call (typed, simulated)</option>
-          </select>
-        </div>
-        <div className="flex-1 space-y-2 overflow-y-auto rounded border p-3">
-          {channel === "voice" && messages.length === 0 && (
-            <p className="text-xs text-gray-500">
-              Call mode: the AI answers as on the phone (short, spoken style). Voice in/out is coming next. <Sim />
-            </p>
-          )}
-          {messages.map((m, i) => (
-            <div key={i} className={m.role === "user" ? "text-right" : ""}>
-              <span className={`inline-block rounded-lg px-3 py-2 ${m.role === "user" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-900"}`}>
-                {m.content}
-              </span>
-              {m.sources?.length ? <div className="text-xs text-gray-500">from: {m.sources.join(" · ")}</div> : null}
-            </div>
-          ))}
-          {busy && <p className="text-sm text-gray-500">{channel === "voice" ? "ek second…" : "typing…"}</p>}
-        </div>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-        >
-          <input
-            className="flex-1 rounded border px-3 py-2"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder="Ask anything… (English / Hindi / Hinglish)"
-          />
-          <button className="rounded bg-black px-4 py-2 text-white" disabled={busy}>
-            Send
-          </button>
-        </form>
-      </div>
+  const reset = () => {
+    setMessages([]);
+    setCallKey((k) => k + 1);
+  };
 
-      <aside className="min-h-0 overflow-y-auto rounded border bg-green-50 p-3">
-        <h2 className="mb-2 text-sm font-semibold">
-          Customer&apos;s WhatsApp <Sim />
-        </h2>
-        {whatsapp.length === 0 && <p className="text-xs text-gray-500">Owner replies, recaps and reschedules show up here.</p>}
-        {whatsapp.map((m) => (
-          <div key={m.id} className="mb-2 rounded-lg bg-white p-2 text-sm shadow-sm">
-            {m.text} <Badge color="green">✓✓</Badge>
+  return (
+    <>
+      <TopBar
+        op={op}
+        ops={ops}
+        choose={(id) => {
+          choose(id);
+          reset();
+        }}
+        here="customer"
+      />
+      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-6 px-4 py-6 md:grid-cols-[3fr_2fr]">
+        <section className="flex min-h-[70vh] flex-col">
+          <h1 className="font-display text-3xl font-bold">Be the customer</h1>
+          <p className="mb-3 text-silt">
+            Everything you say here shows up on the owner&apos;s Today screen, just like a real enquiry would.
+          </p>
+          <div className="mb-3 flex flex-wrap items-center gap-3 text-sm">
+            <div role="tablist" aria-label="How to reach the desk" className="inline-flex rounded-md border border-river/25 bg-white p-0.5">
+              {(["call", "chat"] as const).map((m) => (
+                <button
+                  key={m}
+                  role="tab"
+                  aria-selected={mode === m}
+                  onClick={() => setMode(m)}
+                  className={`rounded px-3 py-1 ${mode === m ? "bg-river text-white" : ""}`}
+                >
+                  {m === "call" ? "Call" : "Chat"}
+                </button>
+              ))}
+            </div>
+            <label className="flex items-center gap-2">
+              <span className="text-silt">Your name</span>
+              <input
+                className="w-36 rounded-md border border-river/25 bg-white px-2 py-1"
+                value={customerId}
+                onChange={(e) => {
+                  setCustomerId(e.target.value);
+                  reset();
+                }}
+              />
+            </label>
+            <span className="text-xs text-silt">Same name next time = the desk remembers you.</span>
           </div>
-        ))}
-      </aside>
-    </main>
+
+          <div className="flex min-h-0 flex-1 flex-col rounded-lg border border-river/15 bg-white px-4">
+            {mode === "call" ? (
+              <CallPanel key={`${op}-${customerId}-${callKey}`} operatorName={opName} send={(m) => ask(m, "voice")} />
+            ) : (
+              <>
+                <ol className="flex-1 space-y-3 overflow-y-auto py-3" aria-live="polite">
+                  {messages.length === 0 && <li className="text-silt">Ask about a trip, a date, prices or rules, in any language.</li>}
+                  {messages.map((m, i) => (
+                    <li key={i} className={m.role === "user" ? "flex flex-col items-end" : ""}>
+                      <span
+                        className={`inline-block max-w-[85%] rounded-lg px-3 py-2 ${m.role === "user" ? "bg-river text-white" : "bg-glacier"}`}
+                      >
+                        {m.content}
+                      </span>
+                      {m.sources?.length ? <span className="block text-xs text-silt">Answered from {m.sources.join(", ")}</span> : null}
+                    </li>
+                  ))}
+                  {busy && <li className="text-sm text-silt">Checking…</li>}
+                </ol>
+                <form
+                  className="flex gap-2 border-t border-mist py-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    sendChat();
+                  }}
+                >
+                  <input
+                    className="min-w-0 flex-1 rounded-md border border-river/25 px-3 py-2"
+                    value={input}
+                    onChange={(e) => setInput(e.target.value)}
+                    placeholder="Type a message"
+                    aria-label="Message"
+                  />
+                  <button className="rounded-md bg-river px-4 py-2 font-medium text-white disabled:opacity-40" disabled={busy || !input.trim()}>
+                    Send
+                  </button>
+                </form>
+              </>
+            )}
+          </div>
+        </section>
+
+        <aside className="flex flex-col">
+          <h2 className="mb-2 flex items-center gap-2 font-display text-lg font-semibold">
+            Your WhatsApp <Sim />
+          </h2>
+          <div className="flex-1 rounded-lg bg-[#e5ddd5] p-3">
+            {whatsapp.length === 0 ? (
+              <p className="rounded-md bg-white/70 p-2 text-sm text-silt">
+                When the owner answers a question the desk couldn&apos;t, or a trip is rescheduled, the message arrives here.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {whatsapp.map((m) => (
+                  <li key={m.id} className="max-w-[90%] rounded-lg bg-white p-2 text-sm shadow-sm">
+                    <span className="block text-xs font-semibold text-rapid">{opName}</span>
+                    {m.text}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </aside>
+      </main>
+    </>
   );
 }

@@ -23,7 +23,10 @@ Read `docs/PLAN.md` and `docs/GUARDRAILS.md` before changing anything the assist
 - `npm run dev`: http://localhost:3000 (customer view), /operator (owner screen), /operator/listings (listing form)
 - `npm test`: unit tests (rules, conflicts, offers, grounding, store: holds/funnel/inbox)
 - `npm run typecheck`, `npm run lint`
+- `npm run eval`: grades `evals/cases.json` against a running app (`BASE_URL`, `SITE_PASSWORD`, `DELAY_MS`)
+- Deploy: `docs/DEPLOY.md`. Voice: `/api/voice/*` (ElevenLabs if `ELEVENLABS_API_KEY`, else browser speech)
 
-## Claude API
-- SDK: `@anthropic-ai/sdk`. Model from `CLAUDE_MODEL` env (default `claude-opus-5-5`), effort from `CLAUDE_EFFORT` (default `low`).
+## LLM
+- Provider from `LLM_PROVIDER`: `gemini` (default, free), `groq` (free) or `claude` (paid). Code in `src/lib/ai/llm/`; the agent loop is provider-neutral.
+- Claude: SDK `@anthropic-ai/sdk`, model from `CLAUDE_MODEL` (default `claude-opus-5-5`), effort from `CLAUDE_EFFORT` (default `low`).
 - Opus 5.5: no forced `tool_choice`, no thinking disable; tools use `strict: true`.

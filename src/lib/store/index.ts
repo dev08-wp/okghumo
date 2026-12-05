@@ -6,10 +6,9 @@
  * TODO(friend): swap the internals for Supabase Postgres before deploying to Vercel.
  * Keep exported signatures the same so the AI code doesn't change.
  */
-import fs from "node:fs";
-import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { OperatorKB, Slot } from "../kb/types";
+import { getJSON, setJSON } from "../storage.ts";
 
 // ---------- types ----------
 export interface CustomerProfile {
@@ -109,8 +108,7 @@ interface DB {
   slotChanges: SlotChange[];
 }
 
-// ---------- file IO ----------
-const file = () => process.env.STORE_FILE ?? path.join(process.cwd(), "data", "runtime", "store.json");
+// ---------- storage (src/lib/storage.ts: Upstash Redis on Vercel, JSON file locally) ----------
 const empty = (): DB => ({
   customers: [],
   enquiries: [],
@@ -120,44 +118,39 @@ const empty = (): DB => ({
   outbox: [],
   slotChanges: [],
 });
-function read(): DB {
-  try {
-    return { ...empty(), ...JSON.parse(fs.readFileSync(file(), "utf8")) };
-  } catch {
-    return empty();
-  }
+async function read(): Promise<DB> {
+  return { ...empty(), ...((await getJSON<DB>("store")) ?? {}) };
 }
-function write(db: DB) {
-  fs.mkdirSync(path.dirname(file()), { recursive: true });
-  fs.writeFileSync(file(), JSON.stringify(db, null, 2));
+async function write(db: DB) {
+  await setJSON("store", db);
 }
 const iso = (d = new Date()) => d.toISOString();
 const mine = <T extends { operatorId: string }>(xs: T[], operatorId: string) =>
   xs.filter((x) => x.operatorId === operatorId);
 
 // ---------- customers / memory ----------
-export function findCustomer(operatorId: string, customerId: string): Customer | null {
-  return read().customers.find((x) => x.id === customerId && x.operatorId === operatorId) ?? null;
+export async function findCustomer(operatorId: string, customerId: string): Promise<Customer | null> {
+  return (await read()).customers.find((x) => x.id === customerId && x.operatorId === operatorId) ?? null;
 }
 
-export function getOrCreateCustomer(operatorId: string, customerId: string): Customer {
-  const db = read();
+export async function getOrCreateCustomer(operatorId: string, customerId: string): Promise<Customer> {
+  const db = await read();
   let c = db.customers.find((x) => x.id === customerId && x.operatorId === operatorId);
   if (!c) {
     c = { id: customerId, operatorId, name: null, profile: {}, history: [], createdAt: iso() };
     db.customers.push(c);
-    write(db);
+    await write(db);
   }
   return c;
 }
 
 /** Updates memory and records every change (e.g. group 6 → 9) in history. */
-export function updateCustomer(
+export async function updateCustomer(
   operatorId: string,
   customerId: string,
   patch: { name?: string | null } & CustomerProfile,
-): Customer {
-  const db = read();
+): Promise<Customer> {
+  const db = await read();
   const c = db.customers.find((x) => x.id === customerId && x.operatorId === operatorId);
   if (!c) throw new Error("customer not found");
   const { name, ...profile } = patch;
@@ -173,7 +166,7 @@ export function updateCustomer(
       (c.profile as Record<string, unknown>)[k] = v;
     }
   }
-  write(db);
+  await write(db);
   return c;
 }
 
@@ -205,23 +198,23 @@ function computeSlot(db: DB, operatorId: string, slot: Slot, excludeHoldId?: str
 }
 
 /** Live status + seats left: the ONE seat count the AI and the owner both see. */
-export function slotLive(operatorId: string, slot: Slot) {
-  return computeSlot(read(), operatorId, slot);
+export async function slotLive(operatorId: string, slot: Slot) {
+  return computeSlot(await read(), operatorId, slot);
 }
 
 /**
  * Hold seats. Replaces this customer's active hold on the same slot, so a group going 6 → 9 is
  * one hold, not two. Holds expire after `expiryMin` unless the owner confirms (10% paid).
  */
-export function createHold(
+export async function createHold(
   operatorId: string,
   slot: Slot,
   customerId: string,
   seats: number,
   expiryMin: number,
-): { ok: true; hold: Hold } | { ok: false; reason: string; seats_left: number } {
+): Promise<{ ok: true; hold: Hold } | { ok: false; reason: string; seats_left: number }> {
   if (!Number.isInteger(seats) || seats < 1) return { ok: false, reason: "seats must be 1 or more", seats_left: 0 };
-  const db = read();
+  const db = await read();
   const mineHold = db.holds.find(
     (h) => h.operatorId === operatorId && h.slotId === slot.id && h.customerId === customerId && holdState(h) === "held",
   );
@@ -232,7 +225,7 @@ export function createHold(
   if (mineHold) {
     mineHold.seats = seats;
     mineHold.expiresAt = expiresAt;
-    write(db);
+    await write(db);
     return { ok: true, hold: mineHold };
   }
   const hold: Hold = {
@@ -246,53 +239,53 @@ export function createHold(
     createdAt: iso(),
   };
   db.holds.push(hold);
-  write(db);
+  await write(db);
   return { ok: true, hold };
 }
 
 /** Customer cancels their own held seats (via the AI). Confirmed bookings need a human. */
-export function releaseCustomerHold(operatorId: string, customerId: string, slotId: string) {
-  const db = read();
+export async function releaseCustomerHold(operatorId: string, customerId: string, slotId: string) {
+  const db = await read();
   const h = db.holds.find(
     (x) => x.operatorId === operatorId && x.customerId === customerId && x.slotId === slotId && holdState(x) === "held",
   );
   if (!h) return { ok: false as const, reason: "no active unconfirmed hold on that slot" };
   h.status = "released";
-  write(db);
+  await write(db);
   return { ok: true as const, seats: h.seats };
 }
 
 /** Owner actions on a hold. confirm = 10% paid in OkGhumo [SIMULATED]. */
-export function setHoldStatus(operatorId: string, holdId: string, status: "confirmed" | "released") {
-  const db = read();
+export async function setHoldStatus(operatorId: string, holdId: string, status: "confirmed" | "released") {
+  const db = await read();
   const h = db.holds.find((x) => x.id === holdId && x.operatorId === operatorId);
   if (!h) throw new Error("hold not found");
   if (status === "confirmed" && holdState(h) === "expired") throw new Error("hold already expired");
   h.status = status;
   if (status === "confirmed") h.expiresAt = null;
-  write(db);
+  await write(db);
   return h;
 }
 
 /** [SIMULATED] A booking arrives from another channel (e.g. Bucketlistt) and takes seats. */
-export function addExternalBooking(operatorId: string, slot: Slot, seats: number) {
-  const db = read();
+export async function addExternalBooking(operatorId: string, slot: Slot, seats: number) {
+  const db = await read();
   const live = computeSlot(db, operatorId, slot);
   if (live.status === "cancelled") throw new Error("slot is cancelled");
   if (seats > live.seats_left) throw new Error(`only ${live.seats_left} seats left`);
   slotChange(db, operatorId, slot.id).externalSeats += seats;
-  write(db);
+  await write(db);
 }
 
 /**
  * Owner cancels a slot (e.g. river rising). Every active hold on it becomes slot_cancelled and
  * gets a reschedule DRAFT listing real open slots. The owner presses send.
  */
-export function cancelSlot(kb: OperatorKB, slotId: string, reason: string) {
+export async function cancelSlot(kb: OperatorKB, slotId: string, reason: string) {
   const operatorId = kb.operator.id;
   const slot = kb.slots.find((s) => s.id === slotId);
   if (!slot) throw new Error("unknown slot");
-  const db = read();
+  const db = await read();
   const ch = slotChange(db, operatorId, slotId);
   ch.cancelled = true;
   ch.cancelReason = reason || null;
@@ -321,28 +314,28 @@ export function cancelSlot(kb: OperatorKB, slotId: string, reason: string) {
     db.outbox.push(msg);
     drafts.push(msg);
   }
-  write(db);
+  await write(db);
   return { affected: affected.length, drafts };
 }
 
 const fmt = (start: string) => start.replace("T", " ");
 
 // ---------- enquiries ----------
-export function appendTurns(operatorId: string, customerId: string, channel: Enquiry["channel"], turns: EnquiryTurn[]) {
-  const db = read();
+export async function appendTurns(operatorId: string, customerId: string, channel: Enquiry["channel"], turns: EnquiryTurn[]) {
+  const db = await read();
   let e = db.enquiries.find((x) => x.customerId === customerId && x.operatorId === operatorId);
   if (!e) {
     e = { id: randomUUID(), operatorId, customerId, channel, turns: [], createdAt: iso() };
     db.enquiries.push(e);
   }
   e.turns.push(...turns);
-  write(db);
+  await write(db);
   return e;
 }
 
 // ---------- questions inbox ----------
-export function addOpenQuestion(operatorId: string, customerId: string, question: string) {
-  const db = read();
+export async function addOpenQuestion(operatorId: string, customerId: string, question: string) {
+  const db = await read();
   const q: OpenQuestion = {
     id: randomUUID(),
     operatorId,
@@ -355,7 +348,7 @@ export function addOpenQuestion(operatorId: string, customerId: string, question
     createdAt: iso(),
   };
   db.openQuestions.push(q);
-  write(db);
+  await write(db);
   return q;
 }
 
@@ -369,9 +362,8 @@ function similar(a: string, b: string) {
   return inter / Math.min(A.size, B.size) >= 0.6;
 }
 
-/** Unanswered questions grouped by similarity, most-asked first ("asked 4×"). */
-export function questionGroups(operatorId: string) {
-  const open = mine(read().openQuestions, operatorId).filter((q) => !q.answer);
+/** Group unanswered questions by similarity, most-asked first ("asked 4×"). Pure. */
+export function groupQuestions(open: OpenQuestion[]) {
   const groups: { key: string; questions: OpenQuestion[] }[] = [];
   for (const q of open) {
     const g = groups.find((x) => similar(x.key, q.question));
@@ -383,13 +375,17 @@ export function questionGroups(operatorId: string) {
     .sort((a, b) => b.count - a.count);
 }
 
+export async function questionGroups(operatorId: string) {
+  return groupQuestions(mine((await read()).openQuestions, operatorId).filter((q) => !q.answer));
+}
+
 /**
  * Owner answers a question.
  * - customer_only: reply goes to that customer only [SIMULATED WhatsApp]. The AI does NOT learn it.
  * - teach: reply goes to everyone who asked something similar, AND the AI may use it from now on
  *   (until expiresAt, if set). Nothing is learned without this explicit owner action.
  */
-export function answerQuestion(
+export async function answerQuestion(
   operatorId: string,
   questionId: string,
   answer: string,
@@ -397,7 +393,7 @@ export function answerQuestion(
   expiresAt: string | null,
 ) {
   if (!answer.trim()) throw new Error("answer is empty");
-  const db = read();
+  const db = await read();
   const q = db.openQuestions.find((x) => x.id === questionId && x.operatorId === operatorId);
   if (!q) throw new Error("question not found");
   const targets =
@@ -419,26 +415,26 @@ export function answerQuestion(
       createdAt: iso(),
     });
   }
-  write(db);
+  await write(db);
   return { answered: targets.length };
 }
 
 /** Owner-taught answers the AI may use right now (not expired). */
-export function taughtAnswers(operatorId: string, now = new Date()) {
-  return mine(read().openQuestions, operatorId).filter(
+export async function taughtAnswers(operatorId: string, now = new Date()) {
+  return mine((await read()).openQuestions, operatorId).filter(
     (q) => q.mode === "teach" && q.answer && (!q.expiresAt || new Date(q.expiresAt) > now),
   );
 }
 
 // ---------- follow-ups (handovers, callbacks, blocked replies) ----------
-export function addFollowUp(
+export async function addFollowUp(
   operatorId: string,
   customerId: string,
   kind: FollowUp["kind"],
   reason: string,
   urgency: FollowUp["urgency"],
 ) {
-  const db = read();
+  const db = await read();
   const f: FollowUp = {
     id: randomUUID(),
     operatorId,
@@ -451,36 +447,36 @@ export function addFollowUp(
     createdAt: iso(),
   };
   db.followUps.push(f);
-  write(db);
+  await write(db);
   return f;
 }
 
-export function updateFollowUp(operatorId: string, id: string, patch: { owner?: string | null; status?: "open" | "done" }) {
-  const db = read();
+export async function updateFollowUp(operatorId: string, id: string, patch: { owner?: string | null; status?: "open" | "done" }) {
+  const db = await read();
   const f = db.followUps.find((x) => x.id === id && x.operatorId === operatorId);
   if (!f) throw new Error("follow-up not found");
   if (patch.owner !== undefined) f.owner = patch.owner;
   if (patch.status) f.status = patch.status;
-  write(db);
+  await write(db);
   return f;
 }
 
 /** [SIMULATED] WhatsApp recap / message to a customer. */
-export function addOutbox(operatorId: string, customerId: string, text: string, reason: string, status: OutboxMessage["status"]) {
-  const db = read();
+export async function addOutbox(operatorId: string, customerId: string, text: string, reason: string, status: OutboxMessage["status"]) {
+  const db = await read();
   const m: OutboxMessage = { id: randomUUID(), operatorId, customerId, text, reason, status, createdAt: iso() };
   db.outbox.push(m);
-  write(db);
+  await write(db);
   return m;
 }
 
-export function sendDraft(operatorId: string, id: string, text?: string) {
-  const db = read();
+export async function sendDraft(operatorId: string, id: string, text?: string) {
+  const db = await read();
   const m = db.outbox.find((x) => x.id === id && x.operatorId === operatorId);
   if (!m) throw new Error("message not found");
   if (text?.trim()) m.text = text.trim();
   m.status = "sent";
-  write(db);
+  await write(db);
   return m;
 }
 
@@ -503,9 +499,9 @@ export function customerStage(c: Customer, holds: Hold[], kb: OperatorKB, now = 
 }
 
 /** Everything the owner screen needs for one operator. */
-export function dashboard(kb: OperatorKB) {
+export async function dashboard(kb: OperatorKB) {
   const operatorId = kb.operator.id;
-  const db = read();
+  const db = await read();
   const now = new Date();
   const holds = mine(db.holds, operatorId).map((h) => ({ ...h, state: holdState(h, now) }));
   const customers = mine(db.customers, operatorId).map((c) => ({ ...c, stage: customerStage(c, holds, kb, now) }));
@@ -514,7 +510,7 @@ export function dashboard(kb: OperatorKB) {
   const enquiries = mine(db.enquiries, operatorId);
   const followUps = mine(db.followUps, operatorId);
   const outbox = mine(db.outbox, operatorId);
-  const groups = questionGroups(operatorId);
+  const groups = groupQuestions(mine(db.openQuestions, operatorId).filter((q) => !q.answer));
   const soon = new Date(now.getTime() + 15 * 60_000);
   const expiringHolds = holds.filter((h) => h.state === "held" && h.expiresAt && new Date(h.expiresAt) <= soon);
   const urgency = { urgent: 0, normal: 1, low: 2 };
