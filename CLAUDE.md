@@ -20,8 +20,8 @@ Read `docs/PLAN.md` and `docs/GUARDRAILS.md` before changing anything the assist
 - Work on a branch (`devraj/...`, `friend/...`), small PRs into `main`, pull often.
 
 ## Commands
-- `npm run dev`: app at http://localhost:3000 (customer chat) and /operator
-- `npm test`: unit tests (rules engine, grounding)
+- `npm run dev`: http://localhost:3000 (customer view), /operator (owner screen), /operator/listings (listing form)
+- `npm test`: unit tests (rules, conflicts, offers, grounding, store: holds/funnel/inbox)
 - `npm run typecheck`, `npm run lint`
 
 ## Claude API

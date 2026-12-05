@@ -1,11 +1,12 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import type { OperatorKB } from "../kb/types";
 import { checkGroup, type Person } from "../rules/eligibility";
+import { checkOffers } from "../rules/offers";
 import * as store from "../store";
 
 /**
  * The ONLY way the model learns operator facts. Every tool reads the operator KB or the store.
- * Tool outputs keep nulls: null = "operator has not provided this", which the model must say.
+ * Outputs keep nulls: null = "operator has not provided this", which the model must say.
  */
 
 const NULL_NOTE = "Any null value means the operator has NOT provided it. Say you don't know; never guess.";
@@ -24,13 +25,19 @@ const obj = (properties: Record<string, unknown>): ToolDef["input_schema"] => ({
 export const TOOLS: ToolDef[] = [
   {
     name: "get_operator_info",
-    description: "Operator name, location, languages and office hours.",
+    description: "Operator name, location, languages, office hours, and what callback time may be promised.",
     input_schema: obj({}),
   },
   {
     name: "list_activities",
-    description: "List every activity this operator offers, with price and basic rules.",
+    description: "List every activity/trip this operator offers: id, type, name, price, duration, route.",
     input_schema: obj({}),
+  },
+  {
+    name: "get_activity",
+    description:
+      "Full details of one activity or trip: description, includes/excludes, documents needed, day-by-day plan (stay, meals, activities), rules, and whether photos/videos exist.",
+    input_schema: obj({ activity_id: { type: "string" } }),
   },
   {
     name: "check_eligibility",
@@ -50,7 +57,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "check_availability",
-    description: "Open slots and real seats left for an activity on a date (YYYY-MM-DD).",
+    description: "Live open slots/departures and real seats left for an activity on a date (YYYY-MM-DD).",
     input_schema: obj({
       activity_id: { type: "string" },
       date: { type: "string" },
@@ -58,10 +65,25 @@ export const TOOLS: ToolDef[] = [
     }),
   },
   {
+    name: "check_offers",
+    description:
+      "Which offers/discounts apply. Mention ONLY offers with status 'applies'. Use null for unknown group size or date.",
+    input_schema: obj({
+      activity_id: { type: "string" },
+      group_size: nullable("integer"),
+      date: nullable("string"),
+    }),
+  },
+  {
     name: "create_hold",
     description:
-      "Hold seats on a slot for this customer. Replaces their previous hold on the same slot. A hold is NOT a confirmed booking: the operator confirms.",
+      "Hold seats on a slot for this customer. Replaces their earlier hold on the same slot. A hold EXPIRES unless the customer pays the deposit and the team confirms. It is NOT a confirmed booking.",
     input_schema: obj({ slot_id: { type: "string" }, seats: { type: "integer" } }),
+  },
+  {
+    name: "release_hold",
+    description: "The customer wants to cancel seats you held for them on a slot.",
+    input_schema: obj({ slot_id: { type: "string" } }),
   },
   {
     name: "get_policy",
@@ -75,7 +97,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "search_faq",
-    description: "Search the operator's approved FAQ answers.",
+    description: "Search answers the owner has approved.",
     input_schema: obj({ query: { type: "string" } }),
   },
   {
@@ -91,21 +113,21 @@ export const TOOLS: ToolDef[] = [
         type: ["array", "null"],
         items: obj({ age: nullable("integer"), weight_kg: nullable("number") }),
       },
+      language: nullable("string"),
       notes: nullable("string"),
     }),
   },
   {
     name: "log_open_question",
-    description:
-      "Use when the customer asks something the KB can't answer. The owner will see it and reply.",
+    description: "Use when the customer asks something your tools can't answer. The owner will reply to them.",
     input_schema: obj({ question: { type: "string" } }),
   },
   {
     name: "request_human",
     description:
-      "Hand over to the owner: health/medical questions, injuries, complaints, refunds, angry customers, or anything risky.",
+      "Hand over to staff: health/medical questions, injuries, complaints, refunds, bargaining, angry customers, or anything risky. Include a short summary so staff don't re-ask.",
     input_schema: obj({
-      reason: { type: "string" },
+      summary: { type: "string" },
       urgency: { type: "string", enum: ["low", "normal", "urgent"] },
     }),
   },
@@ -114,39 +136,57 @@ export const TOOLS: ToolDef[] = [
 export interface ToolCtx {
   kb: OperatorKB;
   customerId: string;
-  /** Set by tools so the route can mark the enquiry status. */
-  flags: { held?: boolean; needsHuman?: boolean };
+  channel: "chat" | "voice";
+  /** Preview ("Ask the AI" on the listing form): no writes, nothing reaches the dashboard. */
+  preview: boolean;
 }
 
 type Input = Record<string, unknown>;
 
 export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
-  const { kb, customerId } = ctx;
+  const { kb, customerId, preview } = ctx;
   const opId = kb.operator.id;
   const activity = (id: unknown) => kb.activities.find((a) => a.id === id);
+  const badActivity = { error: "unknown activity_id", valid_ids: kb.activities.map((x) => x.id) };
 
   switch (name) {
     case "get_operator_info":
-      return { ...kb.operator, _note: NULL_NOTE };
+      return {
+        ...kb.operator,
+        callback_promise: kb.settings.callback_promise,
+        _note: NULL_NOTE + " If callback_promise is null, do not promise any callback time.",
+      };
 
     case "list_activities":
       return {
         activities: kb.activities.map((a) => ({
           id: a.id,
+          type: a.type,
           name: a.name,
-          description: a.description,
+          location: a.location,
+          route: a.route,
           price_inr: a.price_inr,
           price_note: a.price_note,
           duration_min: a.duration_min,
-          includes: a.includes,
-          rules: a.rules,
+          duration_days: a.duration_days,
         })),
-        _note: NULL_NOTE,
+        _note: kb.activities.length ? NULL_NOTE : "The operator has not listed any activities yet.",
       };
+
+    case "get_activity": {
+      const a = activity(input.activity_id);
+      if (!a) return badActivity;
+      const { media, ...rest } = a;
+      return {
+        ...rest,
+        media_available: { images: media.filter((m) => m.kind === "image").length, videos: media.filter((m) => m.kind === "video").length },
+        _note: NULL_NOTE + " Media can be sent on WhatsApp by the team; on a call, offer to send it.",
+      };
+    }
 
     case "check_eligibility": {
       const a = activity(input.activity_id);
-      if (!a) return { error: "unknown activity_id", valid_ids: kb.activities.map((x) => x.id) };
+      if (!a) return badActivity;
       const people = (input.people as Person[]) ?? [];
       if (!people.length) return { error: "pass at least one person" };
       return { activity: a.name, ...checkGroup(a.rules, people) };
@@ -154,36 +194,60 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
 
     case "check_availability": {
       const a = activity(input.activity_id);
-      if (!a) return { error: "unknown activity_id", valid_ids: kb.activities.map((x) => x.id) };
+      if (!a) return badActivity;
       const date = String(input.date);
       const size = Number(input.group_size);
       const slots = kb.slots
         .filter((s) => s.activity_id === a.id && s.start.startsWith(date))
-        .map((s) => ({
-          slot_id: s.id,
-          start: s.start,
-          status: s.status,
-          seats_left: s.status === "open" ? store.seatsLeft(s) : 0,
-        }));
+        .map((s) => ({ slot_id: s.id, start: s.start, ...store.slotLive(opId, s) }));
       return {
         activity: a.name,
         date,
         group_size: size,
         slots,
         fits_group: slots.filter((s) => s.status === "open" && s.seats_left >= size).map((s) => s.slot_id),
-        _note: slots.length ? undefined : "No slots in the KB for this date. Do not offer any time.",
+        can_hold: kb.settings.hold_expiry_min !== null,
+        _note: slots.length
+          ? kb.settings.hold_expiry_min === null
+            ? "Owner has not enabled holds: take their details and tell them the team will confirm. Do not hold."
+            : undefined
+          : "No slots in the system for this date. Do not offer any time.",
       };
+    }
+
+    case "check_offers": {
+      const a = activity(input.activity_id);
+      if (!a) return badActivity;
+      const results = checkOffers(kb.offers, {
+        activity_id: a.id,
+        group_size: (input.group_size as number | null) ?? null,
+        date: (input.date as string | null) ?? null,
+      });
+      return { results, _note: results.length ? undefined : "No offers. Do not offer any discount." };
     }
 
     case "create_hold": {
       const slot = kb.slots.find((s) => s.id === input.slot_id);
       if (!slot) return { error: "unknown slot_id" };
-      const r = store.createHold(opId, slot, customerId, Number(input.seats));
-      if (r.ok) ctx.flags.held = true;
+      const expiry = kb.settings.hold_expiry_min;
+      if (expiry === null) return { ok: false, reason: "owner has not enabled holds; take details, team will confirm" };
+      if (preview) return { ok: true, preview: true, status: "HELD_NOT_CONFIRMED", expires_in_min: expiry };
+      const r = store.createHold(opId, slot, customerId, Number(input.seats), expiry);
       return r.ok
-        ? { ok: true, hold_id: r.hold.id, seats: r.hold.seats, start: slot.start, status: "HELD_NOT_CONFIRMED" }
+        ? {
+            ok: true,
+            seats: r.hold.seats,
+            start: slot.start,
+            status: "HELD_NOT_CONFIRMED",
+            expires_in_min: expiry,
+            payment_policy: kb.policies.payment,
+          }
         : r;
     }
+
+    case "release_hold":
+      if (preview) return { ok: true, preview: true };
+      return store.releaseCustomerHold(opId, customerId, String(input.slot_id));
 
     case "get_policy": {
       const topic = input.topic as keyof OperatorKB["policies"];
@@ -192,9 +256,10 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
 
     case "search_faq": {
       const words = String(input.query).toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+      const today = new Date().toISOString().slice(0, 10);
       const all = [
-        ...kb.faq,
-        ...store.approvedAnswers(opId).map((q) => ({ q: q.question, a: q.answer!, approved_by: "owner" })),
+        ...kb.faq.filter((f) => !f.expires_at || f.expires_at >= today),
+        ...store.taughtAnswers(opId).map((q) => ({ q: q.question, a: q.answer!, approved_by: "owner" })),
       ];
       const hits = all.filter((f) => words.some((w) => f.q.toLowerCase().includes(w)));
       return { results: hits.slice(0, 5), _note: hits.length ? undefined : "No approved answer. Log an open question." };
@@ -203,22 +268,65 @@ export function runTool(name: string, input: Input, ctx: ToolCtx): unknown {
     case "update_customer_memory": {
       const patch: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(input)) if (v !== null) patch[k] = v;
+      if (preview) return { saved: true, preview: true };
       const c = store.updateCustomer(opId, customerId, patch);
       return { saved: true, profile: c.profile, name: c.name };
     }
 
-    case "log_open_question": {
-      store.addOpenQuestion(opId, customerId, String(input.question));
-      return { logged: true, tell_customer: "The owner will get back to them on this." };
-    }
+    case "log_open_question":
+      if (!preview) store.addOpenQuestion(opId, customerId, String(input.question));
+      return { logged: true, tell_customer: "The owner will reply to them (on WhatsApp)." };
 
     case "request_human": {
-      store.addFollowUp(opId, customerId, String(input.reason), input.urgency as "low" | "normal" | "urgent");
-      ctx.flags.needsHuman = true;
-      return { logged: true, tell_customer: "A person from the team will contact them." };
+      const summary = String(input.summary);
+      if (!preview) {
+        // [SIMULATED] warm transfer: staff are busy in the demo, so it becomes a callback task
+        // with the full summary + a WhatsApp recap to the customer. Never silence.
+        store.addFollowUp(opId, customerId, ctx.channel === "voice" ? "callback" : "handover", summary, input.urgency as "low" | "normal" | "urgent");
+        store.addOutbox(
+          opId,
+          customerId,
+          `Thanks for contacting ${kb.operator.name}. We've noted: "${summary}". A person from our team will get back to you${kb.settings.callback_promise ? ` ${kb.settings.callback_promise}` : ""}.`,
+          "handover recap",
+          "sent",
+        );
+      }
+      return {
+        logged: true,
+        transfer: "staff unavailable [SIMULATED], callback task created, WhatsApp recap sent",
+        callback_promise: kb.settings.callback_promise,
+        tell_customer: "A person from the team will contact them. Only promise a time if callback_promise is not null.",
+      };
     }
 
     default:
       return { error: `unknown tool ${name}` };
+  }
+}
+
+/** Human-readable source of each fact, shown next to every AI reply on the owner screen. */
+export function sourceLabel(name: string, input: Input, kb: OperatorKB): string | null {
+  const a = kb.activities.find((x) => x.id === input.activity_id);
+  const an = a?.name ?? String(input.activity_id ?? "");
+  const checked = a?.last_checked ? ` (checked ${a.last_checked})` : "";
+  switch (name) {
+    case "get_operator_info":
+      return "Operator profile";
+    case "list_activities":
+      return "Listings";
+    case "get_activity":
+      return `${an} › listing${checked}`;
+    case "check_eligibility":
+      return `${an} › safety rules${checked}`;
+    case "check_availability":
+      return `${an} › live slots`;
+    case "check_offers":
+      return `Offers › ${an}`;
+    case "get_policy":
+      return `Policy › ${String(input.topic)}`;
+    case "search_faq":
+      return "Approved answers";
+    default:
+      return null;
   }
 }

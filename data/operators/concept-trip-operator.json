@@ -1,0 +1,33 @@
+{
+  "_concept": true,
+  "operator": {
+    "id": "concept-trip-operator",
+    "name": "CONCEPT trip operator (name TBD by team)",
+    "location": null,
+    "languages": [],
+    "office_hours": null,
+    "owner_name": null
+  },
+  "settings": {
+    "answer_after_rings": null,
+    "answer_outside_office_hours": true,
+    "hold_expiry_min": null,
+    "callback_promise": null,
+    "staff": []
+  },
+  "activities": [],
+  "slots": [],
+  "policies": {
+    "cancellation": null,
+    "weather": null,
+    "payment": null,
+    "refund": null,
+    "what_to_bring": null,
+    "meeting_point": null
+  },
+  "offers": [],
+  "faq": [],
+  "sales_rules": {
+    "qualify": []
+  }
+}

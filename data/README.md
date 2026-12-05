@@ -8,29 +8,15 @@ Owner: **Member 4**. Schema: `src/lib/kb/types.ts` (the app refuses to start a c
 - **`null` = unknown.** Leave a field `null` if we haven't decided it. The assistant will then say "I don't know, I'll ask the owner". That's a feature: it's how we demo honesty.
 - To say "no limit", write an explicit number (e.g. `max_age: 120`), never `null`.
 
-## Shape of one activity (format only, values are placeholders)
-```jsonc
-{
-  "id": "<kebab-id>",
-  "name": "<name>",
-  "description": null,
-  "price_inr": null,          // number when decided
-  "price_note": null,         // e.g. "per person"
-  "duration_min": null,
-  "includes": null,           // ["...", "..."] when decided
-  "rules": {
-    "min_age": null, "max_age": null, "guardian_required_under": null,
-    "min_weight_kg": null, "max_weight_kg": null,
-    "blocked_conditions": [],              // lowercase keywords → hard NO
-    "escalate_any_health_condition": true  // keep true: health = human decides
-  }
-}
-```
+## Easiest way to fill it
+Run the app and use **/operator/listings**: pick lists, "Not decided" boxes, and the conflict check runs on every save. The form writes these JSON files (local dev).
 
-## One slot
-```jsonc
-{ "id": "<activity-id>-<date>-<hhmm>", "activity_id": "<activity-id>", "start": "YYYY-MM-DDTHH:MM",
-  "capacity": 0, "booked": 0, "status": "open" }
-```
+## Fields (schema: `src/lib/kb/types.ts`)
+- `operator`: name, location, languages, office hours, owner name
+- `settings`: `answer_after_rings`, `answer_outside_office_hours`, `hold_expiry_min` (**null = the AI won't hold seats, only takes details**), `callback_promise` (null = the AI promises no time), `staff[]`
+- `activities[]`: `type` (`day_activity` | `multi_day_trip`), name, description, location, `route {from,to}`, `price_inr`, `price_note`, `duration_min` / `duration_days`, `includes`, `excludes`, `documents_needed`, `itinerary[]` (day, title, stay {name,type,room}, meals, food_note, activities), `media[]`, `rules` (ages, weights, guardian age, `blocked_conditions`, `escalate_any_health_condition`), `last_checked`
+- `slots[]`: `{id, activity_id, start, capacity, booked, status}` (for trips: departures)
+- `offers[]`: text + conditions (`activity_ids`, `min_group_size`, `valid_from`, `valid_to`). The AI only mentions an offer when code says every condition holds.
+- `policies`, `faq[]` (with optional `expires_at`), `sales_rules.qualify`
 
 `data/runtime/` is local runtime data (customers, holds). It's gitignored.

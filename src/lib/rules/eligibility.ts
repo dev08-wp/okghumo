@@ -34,9 +34,11 @@ export function checkEligibility(rules: ActivityRules, person: Person): Eligibil
   const unknown_rules: string[] = [];
   const conditions = person.conditions.map((c) => c.trim().toLowerCase()).filter(Boolean);
 
-  // 1. Hard blocks from health conditions.
+  // 1. Hard blocks from health conditions. Match on a word stem so "pregnancy" (owner's chip)
+  // also catches "pregnant" (customer's words). Anything not matched still ESCALATES below.
+  const stem = (w: string) => w.toLowerCase().trim().slice(0, Math.max(5, w.trim().length - 3));
   const blocked = conditions.filter((c) =>
-    rules.blocked_conditions.some((b) => c.includes(b.toLowerCase())),
+    rules.blocked_conditions.some((b) => b.trim() && (c.includes(b.toLowerCase()) || c.includes(stem(b)))),
   );
   if (blocked.length) {
     return {
