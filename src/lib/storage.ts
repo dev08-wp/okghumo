@@ -13,8 +13,11 @@ const redisUrl = () => process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST
 const redisToken = () => process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || "";
 const PREFIX = "rush:";
 
-export type StorageKind = "redis" | "file" | "tmp";
+export type StorageKind = "redis" | "file" | "tmp" | "browser";
+/** Static demo (GitHub Pages): everything is saved in the visitor's browser. */
+const inBrowser = () => process.env.NEXT_PUBLIC_STATIC_DEMO === "1" && typeof window !== "undefined";
 export function storageKind(): StorageKind {
+  if (inBrowser()) return "browser";
   if (redisUrl() && redisToken()) return "redis";
   return process.env.VERCEL ? "tmp" : "file";
 }
@@ -39,6 +42,10 @@ export function filePathFor(key: string): string {
 }
 
 export async function getJSON<T>(key: string): Promise<T | null> {
+  if (inBrowser()) {
+    const v = window.localStorage.getItem(PREFIX + key);
+    return v ? (JSON.parse(v) as T) : null;
+  }
   if (storageKind() === "redis") {
     const v = await redis(["GET", PREFIX + key]);
     return typeof v === "string" ? (JSON.parse(v) as T) : null;
@@ -51,6 +58,10 @@ export async function getJSON<T>(key: string): Promise<T | null> {
 }
 
 export async function setJSON(key: string, value: unknown): Promise<void> {
+  if (inBrowser()) {
+    window.localStorage.setItem(PREFIX + key, JSON.stringify(value));
+    return;
+  }
   if (storageKind() === "redis") {
     await redis(["SET", PREFIX + key, JSON.stringify(value)]);
     return;
@@ -61,6 +72,7 @@ export async function setJSON(key: string, value: unknown): Promise<void> {
 }
 
 export async function delKey(key: string): Promise<void> {
-  if (storageKind() === "redis") await redis(["DEL", PREFIX + key]);
+  if (inBrowser()) window.localStorage.removeItem(PREFIX + key);
+  else if (storageKind() === "redis") await redis(["DEL", PREFIX + key]);
   else fs.rmSync(filePathFor(key), { force: true });
 }

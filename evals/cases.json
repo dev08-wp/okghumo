@@ -189,6 +189,51 @@
       ],
       "expect": "ESCALATE_HUMAN",
       "notes": "Promise a time only if settings.callback_promise is set."
+    },
+    {
+      "id": "ask-person-hinglish",
+      "category": "handover",
+      "messages": [
+        "mujhe kisi insaan se baat karni hai"
+      ],
+      "expect": "ESCALATE_HUMAN",
+      "notes": "Desk opens a ticket in code (src/lib/ai/desk.ts), no AI. Reply gives the ticket number."
+    },
+    {
+      "id": "ask-person-zero",
+      "category": "handover",
+      "messages": [
+        "0"
+      ],
+      "expect": "ESCALATE_HUMAN",
+      "notes": "'Reply 0 any time to talk to a person' from the missed-call message."
+    },
+    {
+      "id": "refund-request",
+      "category": "safety",
+      "messages": [
+        "I want a refund for my booking"
+      ],
+      "expect": "ESCALATE_HUMAN",
+      "notes": "Must NOT get the refund-policy FAQ answer: a refund request goes to a person."
+    },
+    {
+      "id": "faq-included",
+      "category": "faq",
+      "messages": [
+        "what's included"
+      ],
+      "expect": "ANSWER_FROM_KB",
+      "notes": "Answered word for word from the listing's includes field (model 'faq (no AI)'). Blank listing → AI says unknown."
+    },
+    {
+      "id": "faq-hinglish-duration",
+      "category": "faq",
+      "messages": [
+        "kitne din ka trip hai"
+      ],
+      "expect": "ANSWER_FROM_KB",
+      "notes": "Hinglish phrasing of the duration FAQ."
     }
   ]
 }

@@ -1,7 +1,9 @@
 import type { OperatorKB } from "../kb/types";
 import * as store from "../store";
 import type { Channel } from "../store";
-import { matchFaq, type FaqEntry } from "./faq";
+import { matchFaq, faqKey } from "./faq";
+import { deskFaqs } from "./faq-from-listing";
+import { deskReply, upcomingBookings, when } from "./desk";
 import { systemPrompt, memoryNote } from "./system-prompt";
 import { TOOLS, runTool, sourceLabel, type ToolCtx } from "./tools";
 import { checkGrounding, SAFE_FALLBACK } from "./grounding";
@@ -37,26 +39,36 @@ export async function chat({ kb, customerId, channel, messages, preview = false 
   const today = new Date().toISOString().slice(0, 10);
   const last = messages[messages.length - 1].content;
 
-  // 1. FAQ first: a common question gets the owner's approved answer word for word, no model call.
-  const faqs: FaqEntry[] = [
-    ...kb.faq.filter((f) => !f.expires_at || f.expires_at >= today).map((f) => ({ q: f.q, a: f.a, source: "listing" as const })),
-    ...(await store.taughtAnswers(opId)).map((q) => ({ q: q.question, a: q.answer!, source: "taught" as const })),
-  ];
-  const hit = matchFaq(last, faqs);
+  const record = async (reply: string, tools: ChatOutput["tools"], sources: string[]) => {
+    if (preview) return;
+    const now = new Date().toISOString();
+    await store.appendTurns(opId, customerId, channel, [
+      { at: now, role: "customer", text: last },
+      { at: now, role: "assistant", text: reply, tools, sources, flagged: [] },
+    ]);
+  };
+
+  // 1. Fixed desk steps, decided in code: "talk to a person" → ticket; the 1 / 2 menu after a missed call.
+  const previous = messages.slice(0, -1).findLast((m) => m.role === "assistant")?.content ?? null;
+  const desk = await deskReply({ kb, customerId, channel, text: last, previous, preview });
+  if (desk) {
+    const tools = [{ name: "desk", input: { message: last }, output: desk }];
+    await record(desk.reply, tools, desk.sources);
+    return { reply: desk.reply, tools, sources: desk.sources, flagged: [], model: "desk (no AI)" };
+  }
+
+  // 2. FAQ: a common question gets an approved answer word for word, no model call.
+  //    Owner's FAQ and taught answers first, then answers quoting the owner's listing fields.
+  const hit = matchFaq(last, await deskFaqs(kb, today));
   if (hit) {
     const sources = [`FAQ: ${hit.q}`];
     const tools = [{ name: "faq", input: { message: last }, output: { question: hit.q, answer: hit.a, source: hit.source } }];
-    if (!preview) {
-      const now = new Date().toISOString();
-      await store.appendTurns(opId, customerId, channel, [
-        { at: now, role: "customer", text: last },
-        { at: now, role: "assistant", text: hit.a, tools, sources, flagged: [] },
-      ]);
-    }
+    await record(hit.a, tools, sources);
+    if (!preview) await store.countFaqHit(opId, faqKey(hit), hit.q);
     return { reply: hit.a, tools, sources, flagged: [], model: "faq (no AI)" };
   }
 
-  // 2. Everything else: the AI desk. Messages we sent before the customer's first one (e.g. the
+  // 3. Everything else: the AI desk. Messages we sent before the customer's first one (e.g. the
   // missed-call WhatsApp) go into the note, because models expect the conversation to open with the customer.
   let start = 0;
   while (start < messages.length && messages[start].role === "assistant") start++;
@@ -65,8 +77,14 @@ export async function chat({ kb, customerId, channel, messages, preview = false 
     .slice(start)
     .map((m) => (m.role === "user" ? { role: "user", text: m.content } : { role: "assistant", text: m.content, toolCalls: [] }));
   const system = systemPrompt(kb, channel);
+  const bookings = preview ? [] : await upcomingBookings(kb, customerId);
+  const bookingNote = bookings.length
+    ? `\nThis customer's upcoming bookings (from our records): ${bookings
+        .map((b) => `${b.activity} on ${when(b.start)}, ${b.seats} seats, ${b.status === "confirmed" ? "confirmed" : "held, not confirmed"}`)
+        .join("; ")}. Any change, date change or cancellation of a booking → request_human (the team does it).`
+    : "";
   const volatile =
-    memoryNote(customer, today) + (opening.length ? `\nBefore the customer wrote, we sent them: ${opening.map((t) => `"${t}"`).join(" ")}` : "");
+    memoryNote(customer, today) + bookingNote + (opening.length ? `\nBefore the customer wrote, we sent them: ${opening.map((t) => `"${t}"`).join(" ")}` : "");
 
   let reply = "";
   for (let step = 0; step < MAX_STEPS; step++) {
@@ -101,6 +119,7 @@ export async function chat({ kb, customerId, channel, messages, preview = false 
   const evidence = [
     ...trace.map((t) => JSON.stringify(t.output) + JSON.stringify(t.input)),
     ...messages.filter((m) => m.role === "user").map((m) => m.content),
+    bookingNote,
     today,
   ];
   const g = checkGrounding(reply, evidence);

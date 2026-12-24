@@ -1,4 +1,5 @@
 import { logMissedCall } from "@/lib/store";
+import { firstMessage } from "@/lib/ai/desk";
 import { normalizePhone, waLink } from "@/lib/phone";
 import { hookContext } from "../shared";
 
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "no valid phone number (hidden or private callers can't be messaged)" }, { status: 400 });
   }
 
-  const { text, repeat } = await logMissedCall(ctx.kb, phone, "phone");
+  const { text, repeat } = await logMissedCall(ctx.kb, phone, "phone", firstMessage);
   await ctx.record(true, repeat ? `missed call from +${phone} again within 30 min: no second message` : `missed call from +${phone}: first message ready`);
   const mode = ctx.url.searchParams.get("reply");
   const plain = (s: string) => new Response(s, { headers: { "Content-Type": "text/plain; charset=utf-8" } });

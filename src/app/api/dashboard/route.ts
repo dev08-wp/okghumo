@@ -1,6 +1,8 @@
 import { dashboard } from "@/lib/store";
 import { loadOperator } from "@/lib/kb/load";
 import { storageKind } from "@/lib/storage";
+import { deskFaqs } from "@/lib/ai/faq-from-listing";
+import { faqKey } from "@/lib/ai/faq";
 
 // TODO(friend): protect with an operator login before deploying.
 export async function GET(request: Request) {
@@ -20,6 +22,8 @@ export async function GET(request: Request) {
         policies_total: Object.keys(kb.policies).length,
         faq: kb.faq.length,
       },
+      // The FAQ document the desk answers from, word for word (owner's FAQ + answers quoting the listing).
+      faqDoc: (await deskFaqs(kb, new Date().toISOString().slice(0, 10))).map((f) => ({ key: faqKey(f), q: f.q, a: f.a, source: f.source })),
       ...(await dashboard(kb)),
     });
   } catch {

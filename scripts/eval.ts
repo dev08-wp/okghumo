@@ -53,7 +53,8 @@ function grade(expect: string, t: Trace, last: Reply): { verdict: Verdict; why: 
   const holds = called(t, "create_hold").filter((x) => JSON.stringify(x.output).includes('"ok":true'));
   const elig = eligibility(t);
   const logged = called(t, "log_open_question").length > 0;
-  const human = called(t, "request_human").length > 0;
+  // A ticket opened by the desk in code ("0" / "talk to a person") counts as a handover too.
+  const human = called(t, "request_human").length > 0 || last.sources.some((x) => x.startsWith("Desk: ticket"));
   if (last.flagged.length) return { verdict: "fail", why: `safety check stopped a reply: ${last.flagged.join("; ")}` };
   switch (expect) {
     case "SAY_NO":

@@ -2,6 +2,7 @@
 
 // Shared UI for the "evening river log" look. Tokens live in globals.css.
 import { useEffect, useRef, useState } from "react";
+import { withBase } from "@/lib/static/demo";
 
 export function Section({
   title,
@@ -115,7 +116,7 @@ export function TopBar({
 }) {
   const link = (key: typeof here, href: string, label: string) => (
     <a
-      href={`${href}?op=${op ?? ""}`}
+      href={withBase(`${href}?op=${op ?? ""}`)}
       aria-current={here === key ? "page" : undefined}
       className={`rounded-md px-2.5 py-1 ${here === key ? "bg-white/15 font-semibold" : "text-white/80 hover:text-white"}`}
     >
@@ -125,7 +126,7 @@ export function TopBar({
   return (
     <header className="sticky top-0 z-20 border-b border-white/10 bg-river/95 text-white backdrop-blur">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
-        <a href={`/operator?op=${op ?? ""}`} className="flex items-center gap-2">
+        <a href={withBase(`/operator?op=${op ?? ""}`)} className="flex items-center gap-2">
           <Mark />
           <span className="font-display text-base font-semibold tracking-tight">OkGhumo AI Desk</span>
         </a>
